@@ -9,6 +9,7 @@ import com.ceos24.autedi.domain.correction.service.CorrectionService;
 import com.ceos24.autedi.domain.generation.entity.GenerationStatus;
 import com.ceos24.autedi.domain.generation.entity.WorksheetGeneration;
 import com.ceos24.autedi.domain.generation.repository.WorksheetGenerationRepository;
+import com.ceos24.autedi.domain.student.repository.StudentRepository;
 import com.ceos24.autedi.domain.worksheet.dto.response.ReviewResponse;
 import com.ceos24.autedi.domain.worksheet.dto.response.WorksheetSavedResultResponse;
 import com.ceos24.autedi.domain.worksheet.entity.Worksheet;
@@ -49,6 +50,7 @@ public class WorksheetSavedResultService {
     private final CorrectionRepository corrections;
     private final CommentRepository comments;
     private final CorrectionService reviewService;
+    private final StudentRepository students;
 
     @Transactional
     public WorksheetSavedResultResponse saveDraft(Long userId, Long academyId, Long worksheetId, String ifMatch) {
@@ -141,12 +143,17 @@ public class WorksheetSavedResultService {
                 || !worksheet.getStudent().isInAcademy(worksheet.getAcademy())) {
             throw new CustomException(ErrorCode.INVALID_WORKSHEET_STATE, "AI 생성 전에 제목과 같은 기관 학생을 지정해 주세요.");
         }
+        // 학생 삭제와 임시/최종 저장이 동시에 실행되더라도 삭제 이후 저장하지 않는다.
+        students.findLockedByIdAndAcademyId(
+                        worksheet.getStudent().getId(), worksheet.getAcademy().getId())
+                .orElseThrow(() -> new CustomException(ErrorCode.STUDENT_NOT_FOUND));
     }
 
     @Transactional
     public ReviewResponse resume(Long userId, Long academyId, Long worksheetId, String ifMatch) {
         Worksheet worksheet = access.lockForOwner(userId, academyId, worksheetId);
         validateIfMatch(ifMatch, worksheet.getEtag(), true);
+        validateMetadata(worksheet);
         WorksheetSavedResult saved = findSaved(worksheetId);
         if (worksheet.getSaveStatus() != WorksheetSaveStatus.TEMP_SAVED) {
             throw new CustomException(ErrorCode.INVALID_WORKSHEET_STATE);

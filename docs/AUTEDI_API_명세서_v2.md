@@ -11,6 +11,7 @@
 - B7 추가 반영: 2026-11-27. 학생별 저장 결과물 목록과 홈 최근 작업 API를 5.4·5.8에 구현했다. 사용자 확정에 따라 임시저장 목록·저장본은 업로더만, 완료 목록·저장본은 같은 기관 원장·선생님에게 공유한다. 쓰기 권한은 유지한다.
 - B8 추가 반영: 2026-11-27. 성장 그래프 조회 1개를 5.3에 구현했다. 최종 저장본의 교사 확정 오류 피드백을 집계하며, 교사 코멘트 분류를 기존 작성·수정 API에 추가했다. 저장 JSON은 신규 v2를 기록하고 기존 v1도 조회·복원한다. AI 인사이트는 후속 B10이다.
 - B10·B11 추가 반영: 2026-11-28. 사용자가 승인한 수동 인사이트 MVP를 5.3에 구현했다. 저장 결과 조회·수동 생성 2개 API, 학생별 최신 결과 보관, 동일 입력 재사용, 입력량·응답량 제한 및 첨삭과 공유하는 실행 한도를 추가했다. 자동 생성·인사이트 대기열은 없다.
+- 학생·메모 변경 추가 반영: 2026-11-29. 원장 전용 학생 삭제, 작성자 본인 메모 수정, 작성자·원장 메모 삭제 3개 API를 5.1·5.2에 구현했다. 학생/메모 삭제 상태·수정 시각, 이력 표시 플래그와 삭제 학생 접근 차단을 반영했다.
 - 학원 설정 추가 반영: 2026-11-29. 학년 선택·추가 및 반 생성·수정·삭제 6개 API를 5.6에 구현했다. 학생 쓰기는 `gradeId`·`classId` 선택 방식으로 전환하고 조회 응답·ID 필터 및 기존 데이터 연결을 반영했다.
 - A3 추가 반영: 2026-11-27. 삭제·완료 학습지의 공통 접근 정책(삭제는 `404 / WORKSHEET_001`, 완료 쓰기는 `409 / WORKSHEET_003`), 임시저장 학습지 삭제 `DELETE /worksheets/{worksheetId}`를 구현해 5.7·6장·8장에 반영했다. 검증은 H2 통합 테스트이며 운영 DB는 포함하지 않는다.
 - 기능 기준: [AUTEDI 기능명세서 v2](<C:/study/CEOS/AUTEDI/autedi/docs/AUTEDI 기능명세서 v2.md>)
@@ -550,9 +551,9 @@ JWT 필터에서 유효한 인증을 만들지 못한 일반 보호 API 요청�
 
 **최초 신규안 22개 중 학생 관리 4개·제목 및 학생 지정 1개·임시저장 1개·최종 저장 1개는 B2–B6에서, 선생님 상세·수정·목록 3개는 별도 구현했다. B5에서 저장본 조회·이어쓰기 2개를 추가했다.** 해당 계약은 5.1·5.5·5.7을 따른다. 나머지 신규안의 경로·필드·응답·검증 한계는 개발·프런트 합의 후 확정하며, 아래 권한은 구현 표시가 없는 경우 목표 정책이다. 선생님 목록(5.5)은 `page` 0부터, `size` 기본 20·최대 100, 응답 `items/total/page/size/totalPages`로 구현했으며, 나머지 목록 API의 시작 번호·기본값·응답 구조는 이 형식과 맞출지 확정되지 않았다.
 
-### 5.1 학생 관리 — 구현 4개 / F08·F09
+### 5.1 학생 관리 — 구현 5개 / F08·F09
 
-권한: 원장·선생님, 같은 기관.
+권한: 같은 기관 원장·선생님. 학생 삭제는 원장만 허용.
 
 | 메서드 | 기능 | URL | param | 설명 |
 | --- | --- | --- | --- | --- |
@@ -560,6 +561,7 @@ JWT 필터에서 유효한 인증을 만들지 못한 일반 보호 API 요청�
 | POST | 학생 등록 | `/students` | Body: `name*`, `gradeId*`, `classId`, `studentPhone`, `guardianPhone`, `confirmDuplicate` | **구현(B2)**. 로그인 기관의 동명 후보가 있으면 409로 확인 요청. 동명이인 확인 후 또는 후보가 없으면 생성하여 HTTP 201, `Location`, `StudentResponse` 반환 |
 | GET | 학생 상세 조회 | `/students/{studentId}` | Path: `studentId` | **구현(B2)**. 같은 기관 학생의 이름·학년·반·연락처 조회. HTTP 200, `StudentResponse` 반환 |
 | PATCH | 학생 기본 정보 수정 | `/students/{studentId}` | Path: `studentId`; Body: `gradeId`, `classId`, `studentPhone`, `guardianPhone` | **구현(B3)**. 전달한 기본 정보만 수정. 생략은 유지, 선택 필드 null·빈 값은 삭제. HTTP 200, `StudentResponse` 반환 |
+| DELETE | 학생 삭제 | `/students/{studentId}` | Path: `studentId`; Body·If-Match 없음 | 원장만 삭제 상태 기록·반 배정 해제. 204 No Content. 재삭제·없는/타 기관 학생은 404 |
 
 학생 관리의 현재 계약:
 
@@ -568,7 +570,7 @@ JWT 필터에서 유효한 인증을 만들지 못한 일반 보호 API 요청�
 - `classId`는 선택 양수 ID이며 생략·null이면 미배정이다. 같은 기관의 존재하는 반만 선택한다. 연락처는 각각 최대 20자이며 앞뒤 공백을 제거하고 생략·null·빈 문자열·공백은 null로 저장한다. PATCH에서 생략한 필드는 유지한다.
 - 사용자가 선택한 연락처 입력 기준은 국내 전화번호의 숫자 또는 하이픈 형식이다. `01012345678`, `010-1234-5678`, `02-123-4567` 등을 허용하고 국제번호·문자·내부 공백·불완전한 하이픈은 거부한다. 하이픈 유무는 입력한 형식대로 보존한다.
 - 등록·상세·수정 응답의 `result`는 `{studentId, name, grade, className, studentPhone, guardianPhone, gradeId, classId}`이다. 미입력 선택값은 null이다. 같은 기관의 원장·선생님에게 입력된 연락처를 반환한다. 목록은 별도의 요약 항목을 반환한다.
-- 다른 기관 학생과 없는 학생은 동일한 `404 / STUDENT_001` 응답을 반환한다. 입력·JSON·ID 타입 오류는 `400 / COMMON_001`, 미인증은 `401 / AUTH_001`, 허용되지 않은 역할은 `403 / AUTH_002`다.
+- 삭제된·다른 기관·없는 학생은 동일한 `404 / STUDENT_001` 응답을 반환한다. 입력·JSON·ID 타입 오류는 `400 / COMMON_001`, 미인증은 `401 / AUTH_001`, 허용되지 않은 역할은 `403 / AUTH_002`다.
 - 등록 시 앞뒤 공백을 제거한 이름으로 같은 기관의 기존 학생을 검색한다. 학년·반이 달라도 후보에 포함하며 학생 ID 오름차순으로 반환한다. 이름 비교는 DB의 문자열 비교 규칙을 따른다.
 - `confirmDuplicate`는 선택 boolean이며 생략·null은 false다. 후보가 있고 false이면 신규 생성 없이 `409 / STUDENT_002`와 `error.candidates`를 반환한다. 후보가 없으면 바로 등록한다.
 - 후보 항목은 `{studentId, name, grade, className, studentPhoneMatched, guardianPhoneMatched, gradeId, classId}`다. 연락처 원문은 후보 응답에 포함하지 않는다. 학생 ID를 기존 학생의 식별자로 사용한다.
@@ -607,7 +609,7 @@ JWT 필터에서 유효한 인증을 만들지 못한 일반 보호 API 요청�
 - `gradeId`·`classId` 양수 ID 필터를 추가했다. 이름 필터도 호환 유지하지만 같은 항목의 이름·ID를 동시에 지정하면 400이다. 사용 해제된 학년의 기존 학생도 ID로 검색할 수 있다. 다른 기관·없는 ID 필터는 200 빈 결과다.
 - `unassigned=true`는 반 미배정만 조회한다. null·빈 반을 포함하며 `className` 또는 `classId`와 동시에 지정하면 400이다. 화면 표시 `-`는 프런트에서 처리한다.
 - `page`는 0부터, 기본 0이며 `size`는 기본 20·허용 1–100이다. 음수·잘못된 타입·JPA offset 정수 범위를 넘는 페이지 요청은 400이다. 정렬은 이름·학생 ID 오름차순이다.
-- `result`는 `{items, total, page, size, totalPages, hasNext}`이며 `items`의 항목은 `{studentId, name, grade, className, gradeId, classId}`이다. 연락처는 목록에 포함하지 않는다.
+- `result`는 `{items, total, page, size, totalPages, hasNext}`이며 `items`의 항목은 `{studentId, name, grade, className, gradeId, classId, deleted}`이다. 연락처는 목록에 포함하지 않는다.
 - 데이터가 없으면 200과 빈 items·0건을 반환한다. 범위 밖 페이지는 빈 items와 필터에 해당하는 전체 total을 반환한다. 기관 조건은 items와 total 모두에 적용된다.
 
 학생 기본 정보 PATCH 계약 (B3):
@@ -627,24 +629,41 @@ PATCH 예시: 아래 요청은 학년을 바꾸고 반을 미배정으로 만들
 }
 ```
 
-### 5.2 학생 메모 — 구현 2개 / F09
+학생 삭제 계약 (2026-11-29):
 
-권한: 원장·선생님, 같은 기관.
+- 원장만 허용한다. 204이며 Body는 없다. 재삭제는 `404 / STUDENT_001`이다. 복원·영구 파기 API는 없다.
+- `students.deleted_at`을 기록하고 `class_id`를 해제한다. 과거 이력의 반 표시용 `class_name`은 삭제 직전 이름으로 보존한다. 따라서 삭제 학생 때문에 미사용 반 삭제가 막히지 않는다.
+- 학생 목록·상세·수정·동명 후보에서 제외한다. 삭제된 학생과 같은 이름으로 다시 등록하면 새 학생 ID를 발급할 수 있다.
+- 학생별 메모·결과물 목록·성장 리포트·인사이트 조회/생성은 404로 차단한다. 메모·학습지·인사이트 행과 과거 snapshot JSON은 물리 삭제하거나 다시 쓰지 않는다.
+- 홈 최근 작업·선생님 첨삭 이력·통계와 기존 학습지/저장본 조회는 기존 권한 범위로 유지한다. 현재 학생 요약에 `deleted`, 선생님 이력에 `studentDeleted`를 추가하며 프런트는 true일 때 학생 프로필 이동을 막는다. 삭제 학생의 임시저장 행은 `canResume=false`다.
+- 과거 저장본 JSON 안의 학생 요약은 저장 당시 상태다. 현재 삭제 여부는 학습지 상세나 현재 목록 응답을 기준으로 판단한다.
+- 삭제 학생으로 새 학습지 연결·새 AI 작업 접수·임시/최종 저장·이어쓰기는 404로 거부한다. 기존 AI 작업 상태 조회·동일 키의 기존 접수 결과 반환·이미 완료한 결과의 반복 완료 반환은 유지한다. 이미 접수된 AI 작업을 취소하지 않는다.
+- 학원 → 학생 잠금으로 등록·수정·반 관리와 직렬화한다. 메모 쓰기와 인사이트 최종 저장도 활성 학생 행을 잠그므로, 삭제 이후 메모를 생성하거나 인사이트 결과를 새로 저장하지 못한다.
+
+### 5.2 학생 메모 — 구현 4개 / F09
+
+권한: 같은 기관 원장·선생님 조회/등록, 작성자만 수정, 작성자 또는 같은 기관 원장만 삭제.
 
 | 메서드 | 기능 | URL | param | 설명 |
 | --- | --- | --- | --- | --- |
 | GET | 학생 메모 목록 조회 | `/students/{studentId}/memos` | Path: `studentId`; Query: `page`, `size` | **구현(A4)**. 메모 ID·내용·작성자 이름·작성일을 최신순 조회. 200, `PageResponse<StudentMemoResponse>` |
 | POST | 학생 메모 등록 | `/students/{studentId}/memos` | Path: `studentId`; Body: `content*` | **구현(A4)**. 로그인한 사용자를 작성자로 저장. 201, 등록한 `StudentMemoResponse`(`Location` 헤더 없음) |
+| PATCH | 학생 메모 내용 수정 | `/students/{studentId}/memos/{memoId}` | Path: `studentId`, `memoId`; Body: `content*` | 작성자만 내용 수정. 200, 수정한 StudentMemoResponse |
+| DELETE | 학생 메모 삭제 | `/students/{studentId}/memos/{memoId}` | Path: `studentId`, `memoId`; Body 없음 | 작성자 또는 같은 기관 원장이 삭제 상태 기록. 204 No Content |
 
-기존 학습지 `comments`와 다른 자원이다. 메모 수정·삭제는 7장의 조건부 항목이다.
+기존 학습지 `comments`와 다른 자원이다.
 
 - 한 학생에게 여러 메모를 남길 수 있다. 같은 기관의 원장·선생님은 서로 쓴 메모를 모두 볼 수 있다.
-- 응답 `StudentMemoResponse`는 `memoId`, `content`, `authorName`, `createdAt`이다. 작성자 이름은 조회 시점의 계정 이름이며 퇴사한 작성자의 메모도 그대로 표시한다. 작성자 이메일 등 다른 정보는 내려주지 않는다.
+- 응답 `StudentMemoResponse`는 `memoId`, `content`, `authorName`, `createdAt`, `updatedAt`, `canEdit`, `canDelete`다. canEdit은 작성자 본인, canDelete는 작성자 본인 또는 원장일 때 true다. 작성자 이름은 조회 시점의 계정 이름이며 퇴사한 작성자의 메모도 그대로 표시한다. 작성자 이메일 등 다른 정보는 내려주지 않는다.
 - 목록은 작성 시각 최신순이고 같으면 메모 ID가 큰 순이다. `page`는 0부터(기본 0), `size`는 기본 20·최대 100이며 잘못된 값은 `400 / COMMON_001`이다. 응답은 선생님 목록과 같은 `PageResponse`(`items`, `total`, `page`, `size`, `totalPages`)이다.
 - `content`는 앞뒤 공백 제거 후 1–1,000자이다. 비었거나 공백뿐이면, 누락·길이 초과·JSON 형식 오류이면 `400 / COMMON_001`이다.
 - 다른 기관 학생과 존재하지 않는 학생은 같은 `404 / STUDENT_001`이다. 메모가 없는 학생은 `200`과 빈 목록이다. 인증이 없으면 `401`이다.
-- 메모 단건 조회, 수정, 삭제는 제공하지 않는다. 수정·삭제 정책이 정해지면 작성자·이력 보존 방식과 함께 추가한다.
-- 운영 DB는 `ddl-auto: validate`이므로 배포 전에 `infra/db/2026-11-27_student_memos.sql`을 적용해야 한다.
+- 작성자·최초 작성 시각은 변경하지 않는다. 수정은 내용과 수정 시각만 반영하며 최초 작성 시각 기준 목록 순서는 유지한다. 미수정/기존 메모의 updatedAt은 createdAt으로 반환한다.
+- 삭제는 `student_memos.deleted_at` 기록이며 목록 items·total에서 제외한다. 다른 교사의 메모 수정은 원장도 403이며, 원장은 다른 교사 메모 삭제만 가능하다.
+- 다른 학생의 메모 ID·없는/삭제된 메모는 `404 / STUDENT_003`, 삭제된/다른 기관/없는 학생은 `404 / STUDENT_001`, 권한 없음은 `403 / AUTH_002`다. 재삭제는 404다.
+- 메모 등록·수정·삭제는 활성 학생 행을 잠가 학생 삭제와 직렬화한다. ETag/If-Match는 없으며 같은 메모의 연속 수정은 마지막 저장 내용이 적용된다.
+- 메모 단건 조회·수정 이력 조회·삭제 복원은 제공하지 않는다.
+- 신규 설치는 기존 메모 테이블 생성 SQL 후 `infra/db/2026-11-29_student_memo_mutations.sql`을 적용한다. 기존 테이블의 추가 3개 컬럼은 nullable이다. 실제 스키마가 이미 update로 반영됐다면 중복 실행하지 않는다.
 
 ### 5.3 학생 성장 리포트 — 그래프 1개(B8)·수동 인사이트 2개(B10·B11) 구현 / F09
 
@@ -754,8 +773,8 @@ NO_FEEDBACK은 분석 가능한 오류·제안이 없다는 뜻으로, 오류가
 - 기간은 `lastSavedAt`(최근 명시적 저장일) 기준이다. `from/to=YYYY-MM-DD` 양 끝 날짜를 포함하고 각각 단독 사용 가능하다. 시작일 00:00:00 이상·종료일 23:59:59.999999 이하이며, 시작일이 종료일보다 늦거나 잘못된 날짜는 400이다. 기존 LocalDateTime을 임의로 시간대 변환하지 않는다.
 - page는 0부터 기본 0, size는 기본 20·허용 1~100이다. `page*size`가 Integer.MAX_VALUE를 초과하면 400이다. 없는/타 기관 학생은 동일한 404 STUDENT_001, 결과 없는 기존 학생은 빈 목록과 200이다.
 - 대상은 같은 기관·해당 학생, TEMP_SAVED 또는 COMPLETED, deletedAt 없음·lastSavedAt 있음·저장본 행 존재다. 임시저장은 업로더 본인만 반환하며 완료는 기관 공유다. 퇴사한 담당자의 결과도 유지한다.
-- result는 `{items, total, page, size, totalPages, hasNext}`다. 각 item은 `{worksheetId, title, saveStatus, savedAt, lastWorkedAt, student, teacher, canView, canResume}`이며 student는 ID·이름·학년·반, teacher는 업로더의 `{teacherId, name}`이다. 연락처·이메일·snapshot JSON은 반환하지 않는다.
-- savedAt은 lastSavedAt, lastWorkedAt은 updatedAt이다. 추가 편집은 lastWorkedAt만 바꿀 수 있으므로 학생 목록 정렬·기간은 savedAt 기준을 유지한다. canView는 READY 여부, canResume은 READY·TEMP_SAVED·본인 여부다. 손상·원본 불일치 등 추가 검증은 저장본 조회에서 수행한다.
+- result는 `{items, total, page, size, totalPages, hasNext}`다. 각 item은 `{worksheetId, title, saveStatus, savedAt, lastWorkedAt, student, teacher, canView, canResume}`이며 student는 ID·이름·학년·반·학년/반 ID·deleted, teacher는 업로더의 `{teacherId, name}`이다. 연락처·이메일·snapshot JSON은 반환하지 않는다.
+- savedAt은 lastSavedAt, lastWorkedAt은 updatedAt이다. 추가 편집은 lastWorkedAt만 바꿀 수 있으므로 학생 목록 정렬·기간은 savedAt 기준을 유지한다. canView는 READY 여부, canResume은 READY·TEMP_SAVED·본인·연결 학생 미삭제 여부다. 손상·원본 불일치 등 추가 검증은 저장본 조회에서 수행한다.
 - 목록은 필요한 스칼라 필드만 조회하고 저장본은 EXISTS로 존재만 확인한다. Worksheet/저장본 엔티티나 큰 snapshot을 로딩·디코딩하지 않는다. 목록 선택 후 `/worksheets/{worksheetId}/saved-result`로 실제 저장본을 조회한다. 임시저장 복원은 현재 ETag를 확인하고 명시적으로 `/resume`을 요청해야 한다.
 - 새 테이블·컬럼·DDL은 없다. PDF 연결은 7장의 후속 범위다.
 
@@ -1054,12 +1073,10 @@ NO_FEEDBACK은 분석 가능한 오류·제안이 없다는 뜻으로, 오류가
 
 ## 7. 조건부 엔드포인트 설계안
 
-아래 5개는 기본 신규안과 구분한다. 학년·반 선택지 조회는 5.6의 학원 설정 GET으로 구현했다. 메서드·URL·필드 역시 제안이고 성공 응답·에러 코드는 미정이다.
+아래 3개는 기본 신규안과 구분한다. 학생 메모 수정·삭제는 5.2에 구현했다. 학년·반 선택지 조회는 5.6의 학원 설정 GET으로 구현했다. 메서드·URL·필드 역시 제안이고 성공 응답·에러 코드는 미정이다.
 
 | 메서드 | 기능 | URL | param | 설명 |
 | --- | --- | --- | --- | --- |
-| PATCH | 학생 메모 수정 | `/students/{studentId}/memos/{memoId}` | Path: `studentId`, `memoId`; Body: `content*` | 수정 허용·작성자 권한·감사 이력 확정 후 추가 |
-| DELETE | 학생 메모 삭제 | `/students/{studentId}/memos/{memoId}` | Path: `studentId`, `memoId` | 삭제 허용 범위·감사 이력 확정 후 추가 |
 | POST | 초대 재발송 | `/invitations/{invitationId}/resend` | Path: `invitationId` | 원장 전용. 재발송 횟수·대상·만료 처리 확정 후 추가. 기존 생성 API의 재초대와 통합 가능 |
 | DELETE | 초대 취소 | `/invitations/{invitationId}` | Path: `invitationId` | 원장 전용. 미가입 초대의 토큰 무효화. 취소 가능 상태·처리 방식 확정 필요 |
 | GET | 첨삭 PDF 다운로드 | `/worksheets/{worksheetId}/pdf` | Path: `worksheetId` | 서버가 PDF를 생성·제공할 때 추가. 현재 저장 버전의 원본·승인된 AI·수기 첨삭 포함, 삭제 항목 제외 |

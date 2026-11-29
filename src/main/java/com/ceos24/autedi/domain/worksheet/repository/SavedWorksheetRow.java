@@ -18,5 +18,6 @@ public record SavedWorksheetRow(
         String className,
         Long gradeId,
         Long classId,
+        LocalDateTime studentDeletedAt,
         Long teacherId,
         String teacherName) {}

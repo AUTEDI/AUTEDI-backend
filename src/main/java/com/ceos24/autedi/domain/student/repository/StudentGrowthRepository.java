@@ -12,7 +12,7 @@ public interface StudentGrowthRepository extends Repository<WorksheetSavedResult
             select r from WorksheetSavedResult r join fetch r.worksheet w
             join w.student s join w.user u left join fetch r.sourceGeneration
             where w.academy.id = :academyId and s.academy.id = :academyId and u.academy.id = :academyId
-              and s.id = :studentId and w.deletedAt is null
+              and s.id = :studentId and s.deletedAt is null and w.deletedAt is null
               and w.saveStatus = com.ceos24.autedi.domain.worksheet.entity.WorksheetSaveStatus.COMPLETED
               and w.completedAt is not null and (:from is null or w.completedAt >= :from)
               and w.completedAt < :until

@@ -21,19 +21,22 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
     Optional<Student> findById(Long id);
 
     @EntityGraph(attributePaths = {"academy", "gradeOption", "schoolClass"})
+    @Query("select s from Student s where s.id=:id and s.academy.id=:academyId and s.deletedAt is null")
     Optional<Student> findByIdAndAcademyId(Long id, Long academyId);
 
     @EntityGraph(attributePaths = {"gradeOption", "schoolClass"})
+    @Query(
+            "select s from Student s where s.academy.id=:academyId and s.name=:name and s.deletedAt is null order by s.id")
     List<Student> findByAcademyIdAndNameOrderByIdAsc(Long academyId, String name);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select s from Student s where s.id = :id and s.academy.id = :academyId")
+    @Query("select s from Student s where s.id = :id and s.academy.id = :academyId and s.deletedAt is null")
     Optional<Student> findLockedByIdAndAcademyId(Long id, Long academyId);
 
     @Query(
             """
             select s from Student s left join s.gradeOption g left join s.schoolClass c
-            where s.academy.id = :academyId
+            where s.academy.id = :academyId and s.deletedAt is null
               and (:keyword is null or s.name like concat('%', :keyword, '%') escape '!')
               and (:grade is null or coalesce(g.name,s.grade) = :grade)
               and (:className is null or coalesce(c.name,s.className) = :className)
@@ -54,20 +57,21 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
     boolean existsBySchoolClassId(Long classId);
 
-    @Query("select distinct s.grade from Student s where s.academy.id=:academyId and s.gradeOption is null")
+    @Query(
+            "select distinct s.grade from Student s where s.academy.id=:academyId and s.deletedAt is null and s.gradeOption is null")
     List<String> findLegacyGrades(Long academyId);
 
     @Query(
-            "select distinct s.className from Student s where s.academy.id=:academyId and s.schoolClass is null and s.className is not null")
+            "select distinct s.className from Student s where s.academy.id=:academyId and s.deletedAt is null and s.schoolClass is null and s.className is not null")
     List<String> findLegacyClasses(Long academyId);
 
     @Modifying(flushAutomatically = true)
     @Query(
-            "update Student s set s.gradeOption=:grade where s.academy.id=:academyId and s.gradeOption is null and s.grade=:name")
+            "update Student s set s.gradeOption=:grade where s.academy.id=:academyId and s.deletedAt is null and s.gradeOption is null and s.grade=:name")
     int linkLegacyGrade(Long academyId, String name, AcademyGrade grade);
 
     @Modifying(flushAutomatically = true)
     @Query(
-            "update Student s set s.schoolClass=:schoolClass where s.academy.id=:academyId and s.schoolClass is null and s.className=:name")
+            "update Student s set s.schoolClass=:schoolClass where s.academy.id=:academyId and s.deletedAt is null and s.schoolClass is null and s.className=:name")
     int linkLegacyClass(Long academyId, String name, AcademyClass schoolClass);
 }

@@ -16,6 +16,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -64,6 +65,9 @@ public class Student extends BaseTimeEntity {
 
     @Column(name = "guardian_phone", length = 20)
     private String guardianPhone;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -122,6 +126,19 @@ public class Student extends BaseTimeEntity {
 
     public Long getClassId() {
         return schoolClass == null ? null : schoolClass.getId();
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    /** 과거 작업의 표시 이름을 보존하고 실제 반 배정 FK는 해제한다. */
+    public void delete(LocalDateTime at) {
+        if (at == null) throw new IllegalArgumentException("삭제 시각은 필수입니다.");
+        if (isDeleted()) return;
+        this.className = getClassName();
+        this.schoolClass = null;
+        this.deletedAt = at;
     }
 
     /** 아직 저장되지 않은 서로 다른 기관을 id=null이라는 이유로 같은 기관으로 취급하지 않는다. */

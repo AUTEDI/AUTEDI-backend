@@ -10,7 +10,8 @@ public record StudentSummaryResponse(
         @Schema(description = "학년", example = "초등 3") String grade,
         @Schema(description = "반. 미배정이면 null", example = "오후반") String className,
         Long gradeId,
-        Long classId) {
+        Long classId,
+        @Schema(description = "학생 삭제 여부. 현재 작업 이력에서 프로필 이동 가능 여부 판단") boolean deleted) {
 
     public static StudentSummaryResponse from(Student student) {
         String className = student.getClassName();
@@ -20,6 +21,7 @@ public record StudentSummaryResponse(
                 student.getGrade(),
                 className == null || className.isBlank() ? null : className,
                 student.getGradeId(),
-                student.getClassId());
+                student.getClassId(),
+                student.isDeleted());
     }
 }

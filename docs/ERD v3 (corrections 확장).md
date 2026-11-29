@@ -9,6 +9,7 @@
     5. **피드백 분류 및 성장 집계 (B8)**: 교사 코멘트의 종류·대표 영역·오류 종류·보충 대상 카드 연결, 저장 JSON v1/v2 호환
     6. **수동 AI 인사이트 (B10·B11)**: 학생별 최신 인사이트·수업 추천 한 개, 입력 식별값·후보 근거·생성자·분석 범위 보관
     7. **학원 학년·반 설정**: 학원별 기본·추가 학년 사용 여부, 반 목록 관리, 학생의 학년/반 ID 연결 및 기존 데이터 이관
+    8. **학생·메모 삭제 및 메모 수정**: 학생 삭제 상태·반 배정 해제, 기존 메모 테이블의 수정/삭제 시각 추가. 이력·첨삭 snapshot 보존
 
 ---
 
@@ -20,6 +21,8 @@ erDiagram
     academies ||--o{ user_invitations : "1:N (학원 초대장)"
     academies ||--o{ worksheets : "1:N (학원 소유 학습지)"
     academies ||--o{ students : "1:N (소속 학생)"
+    students ||--o{ student_memos : "1:N (학생 메모)"
+    users ||--o{ student_memos : "1:N (메모 작성자)"
     academies ||--o{ academy_grades : "1:N (사용 학년 설정)"
     academies ||--o{ academy_classes : "1:N (학원 반)"
     academy_grades |o--o{ students : "1:N (학년 선택, 이관 전 NULL 허용)"
@@ -248,6 +251,16 @@ erDiagram
         DATETIME updated_at
     }
 
+    student_memos {
+        BIGINT id PK
+        BIGINT student_id FK
+        BIGINT author_id FK
+        VARCHAR content "최대 1000자"
+        DATETIME created_at
+        DATETIME updated_at "미수정/구 데이터 NULL 허용"
+        DATETIME deleted_at
+    }
+
     students {
         BIGINT id PK
         BIGINT academy_id FK
@@ -258,6 +271,7 @@ erDiagram
         BIGINT class_id FK
         VARCHAR student_phone
         VARCHAR guardian_phone
+        DATETIME deleted_at
         INT version "낙관적 락 버전"
         DATETIME created_at
         DATETIME updated_at
@@ -515,11 +529,14 @@ erDiagram
 | `class_id` | `BIGINT` | O | `NULL` | **FK** (`academy_classes.id`, `fk_students_class`), `INDEX` (`idx_students_class_id`) | 학원 설정의 반. 미배정은 NULL, 학생이 배정된 반 삭제 차단 |
 | `student_phone` | `VARCHAR(20)` | O | `NULL` | 애플리케이션 검증 (최대 20자) | 학생 연락처. 선택 입력. 현재 모델은 길이만 검증 |
 | `guardian_phone` | `VARCHAR(20)` | O | `NULL` | 애플리케이션 검증 (최대 20자) | 보호자 연락처. 선택 입력. 현재 모델은 길이만 검증 |
+| `deleted_at` | `DATETIME(6)` | O | `NULL` | 애플리케이션 기록 | 원장 전용 학생 삭제 시각. 활성 조회 제외, 반 FK 해제, 기존 작업 이력 보존 |
 | `version` | `INT` | X | `0` | JPA `@Version` | 동시 수정 충돌을 감지하는 낙관적 락 버전 |
 | `created_at` | `DATETIME(6)` | X | - | JPA 감사 (`@CreatedDate`) | 학생 최초 등록 시각. DB 기본값 없이 애플리케이션에서 기록 |
 | `updated_at` | `DATETIME(6)` | X | - | JPA 감사 (`@LastModifiedDate`) | 학생 정보 수정 시각. DB `ON UPDATE` 없이 애플리케이션에서 기록 |
 
 - **테이블 조건**: 학원당 여러 학생이 소속되며, 학생당 여러 학습지를 연결할 수 있다. 학생과 학습지의 기관 일치는 단순 FK가 아닌 애플리케이션 검증으로 보장한다. 학생·학습지에 추가한 FK에는 `ON DELETE CASCADE`를 지정하지 않는다.
+
+- 학생 삭제 시 class_id만 해제하고 class_name에는 삭제 직전 표시 이름을 보존한다. 학생·메모·학습지·인사이트 행과 첨삭 snapshot은 물리 삭제하지 않는다.
 
 ---
 
@@ -610,6 +627,25 @@ erDiagram
 - 학원 행 잠금으로 학생 배정·학년 사용 변경·반 생성/수정/삭제를 직렬화한다. 배정 학생이 있는 반은 409로 삭제를 차단한다.
 - 서버 시작 및 최초 접근에서 `settings_initialized=false`인 학원만 초기화한다. 기본 학년 생성 후 기존 학년·반의 서로 다른 이름을 등록하고 학생의 ID를 연결한다. 원래 문자열·학생 번호·연락처·첨삭 snapshot은 보존하며, 임의의 학년 이름 통합은 하지 않는다.
 - 신규 구조는 `infra/db/2026-11-28_academy_settings.sql`과 일치한다. FK에 물리 삭제 cascade를 추가하지 않는다.
+
+---
+
+### ⑯ `student_memos` (기존 학생 메모 테이블 명세 보완)
+
+> **역할**: 학생에게 남긴 메모·작성자·최초 작성 시각을 보존한다. 테이블은 기존 A4 구현이며 이번에는 updated_at/deleted_at 두 컬럼만 추가했다.
+
+| 필드명 | 데이터 타입 | NULL 허용 | 기본값 | 제약 조건 / 인덱스 | 설명 및 비즈니스 조건 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | X | `AUTO_INCREMENT` | **PK** | 메모 ID |
+| `student_id` | `BIGINT` | X | - | **FK** (`students.id`, `fk_student_memos_student`), `INDEX(student_id, created_at, id)` (`idx_student_memos_student_created`) | 메모 대상 학생 |
+| `author_id` | `BIGINT` | X | - | **FK** (`users.id`, `fk_student_memos_author`) | 최초 작성자. 수정으로 변경하지 않음 |
+| `content` | `VARCHAR(1000)` | X | - | 애플리케이션 검증 | 앞뒤 공백 제거 후 1~1000자 |
+| `created_at` | `DATETIME(6)` | X | - | JPA 감사 | 최초 작성 시각. 수정으로 변경하지 않음 |
+| `updated_at` | `DATETIME(6)` | O | `NULL` | 애플리케이션 기록 | 수정/삭제 시각. NULL이면 API는 created_at을 대체값으로 반환 |
+| `deleted_at` | `DATETIME(6)` | O | `NULL` | 애플리케이션 기록 | 삭제 시각. 목록/개수에서 제외 |
+
+- 작성자만 내용 수정, 작성자 또는 같은 학원 원장만 삭제 가능하다. 학생 삭제 시 메모 행은 보존하되 학생 경로 접근을 404로 차단한다.
+- 별도 수정 이력·복원 테이블은 추가하지 않는다. 변경 SQL은 `infra/db/2026-11-29_student_memo_mutations.sql`이며 기존 행에 DML을 수행하지 않는다.
 
 ---
 
