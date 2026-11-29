@@ -682,6 +682,24 @@ class StudentGrowthReportApiTest {
         return "/api/v1/worksheets/" + worksheet.getId();
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void missingStudentDeletedFlagDoesNotTurnValidGrowthDataIntoAnUnreadableGap() throws Exception {
+        completeApi();
+        var expected = data(report(owner).andExpect(status().isOk()));
+        var saved = savedResults.findById(worksheet.getId()).orElseThrow();
+        var review = (Map<String, Object>) saved.getSnapshot().get("review");
+        var metadata = (Map<String, Object>) review.get("worksheet");
+        ((Map<String, Object>) metadata.get("student")).remove("deleted");
+        em.flush();
+        em.clear();
+        var stored = savedResults.findById(worksheet.getId()).orElseThrow().getSnapshot();
+        var storedReview = (Map<String, Object>) stored.get("review");
+        var storedMetadata = (Map<String, Object>) storedReview.get("worksheet");
+        assertThat((Map<String, Object>) storedMetadata.get("student")).doesNotContainKey("deleted");
+        assertThat(data(report(owner).andExpect(status().isOk()))).isEqualTo(expected);
+    }
+
     private String reportPath() {
         return "/api/v1/students/" + student.getId() + "/growth-report";
     }

@@ -643,6 +643,47 @@ class WorksheetSavedResultApiTest {
         return "/api/v1/worksheets/" + worksheetId;
     }
 
+    @SuppressWarnings("unchecked")
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void legacyStudentWithoutDeletedCanBeReadAndResumedWithoutRewritingSnapshot(int schemaVersion) throws Exception {
+        save(owner, etag()).andExpect(status().isOk());
+        tx.executeWithoutResult(s -> {
+            var saved = savedResults.findById(worksheetId).orElseThrow();
+            var snapshot = new java.util.LinkedHashMap<>(saved.getSnapshot());
+            var review = (Map<String, Object>) snapshot.get("review");
+            var worksheet = (Map<String, Object>) review.get("worksheet");
+            var student = (Map<String, Object>) worksheet.get("student");
+            student.remove("deleted");
+            student.remove("gradeId");
+            student.remove("classId");
+            if (schemaVersion == 1) {
+                ((List<Map<String, Object>>) snapshot.get("comments")).forEach(c -> c.remove("classification"));
+                ((List<Map<String, Object>>) review.get("comments")).forEach(c -> c.remove("classification"));
+            }
+            saved.replace(saved.getSourceGeneration(), saved.getSavedBy(), saved.getSavedAt(), snapshot);
+            savedResults.flush();
+        });
+        jdbc.update(
+                "update worksheet_saved_results set schema_version=? where worksheet_id=?", schemaVersion, worksheetId);
+        editCorrection("unsaved edit");
+        call(get(base() + "/saved-result"), owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.review.worksheet.student.deleted").value(false))
+                .andExpect(jsonPath("$.result.review.corrections[0].content").value("AI content"));
+        call(post(base() + "/resume").header(HttpHeaders.IF_MATCH, etag()), owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.worksheet.student.deleted").value(false))
+                .andExpect(jsonPath("$.result.corrections[0].content").value("AI content"));
+        Boolean containsDeleted = tx.execute(s -> {
+            var snapshot = savedResults.findById(worksheetId).orElseThrow().getSnapshot();
+            var review = (Map<String, Object>) snapshot.get("review");
+            var worksheet = (Map<String, Object>) review.get("worksheet");
+            return ((Map<String, Object>) worksheet.get("student")).containsKey("deleted");
+        });
+        assertThat(containsDeleted).isFalse();
+    }
+
     private String etag() {
         return worksheets.findById(worksheetId).orElseThrow().getEtag();
     }

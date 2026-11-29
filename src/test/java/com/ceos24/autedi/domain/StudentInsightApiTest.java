@@ -498,6 +498,27 @@ class StudentInsightApiTest {
         return call(get(path()), u);
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void oldSnapshotsWithoutStudentDeletedAreIncludedInInsightInput() throws Exception {
+        tx.executeWithoutResult(s -> {
+            for (Long id : worksheetIds) {
+                var saved = snapshots.findById(id).orElseThrow();
+                var snapshot = saved.getSnapshot();
+                var review = (Map<String, Object>) snapshot.get("review");
+                var metadata = (Map<String, Object>) review.get("worksheet");
+                ((Map<String, Object>) metadata.get("student")).remove("deleted");
+                saved.replace(saved.getSourceGeneration(), saved.getSavedBy(), saved.getSavedAt(), snapshot);
+            }
+            snapshots.flush();
+        });
+        generate(owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("READY"))
+                .andExpect(jsonPath("$.result.usedResultCount").value(3));
+        verify(client, times(1)).generate(anyString());
+    }
+
     @Autowired
     private com.ceos24.autedi.domain.student.service.StudentService studentService;
 
