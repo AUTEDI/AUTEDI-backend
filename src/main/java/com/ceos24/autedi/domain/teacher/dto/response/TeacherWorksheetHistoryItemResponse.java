@@ -15,7 +15,8 @@ public record TeacherWorksheetHistoryItemResponse(
         @Schema(description = "업무 저장 상태(TEMP_SAVED 임시저장, COMPLETED 완료)", example = "TEMP_SAVED")
                 WorksheetSaveStatus saveStatus,
         @Schema(description = "처음 저장한 시각. 월 집계의 기준") LocalDateTime firstSavedAt,
-        @Schema(description = "마지막으로 저장한 시각", nullable = true) LocalDateTime lastSavedAt) {
+        @Schema(description = "마지막으로 저장한 시각", nullable = true) LocalDateTime lastSavedAt,
+        @Schema(description = "연결 학생 삭제 여부. true이면 학생 프로필 이동 차단") boolean studentDeleted) {
 
     public static TeacherWorksheetHistoryItemResponse from(Worksheet worksheet) {
         Student student = worksheet.getStudent();
@@ -26,6 +27,7 @@ public record TeacherWorksheetHistoryItemResponse(
                 student == null ? null : student.getName(),
                 worksheet.getSaveStatus(),
                 worksheet.getFirstSavedAt(),
-                worksheet.getLastSavedAt());
+                worksheet.getLastSavedAt(),
+                student != null && student.isDeleted());
     }
 }

@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -37,6 +38,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class StudentController {
 
     private final StudentService studentService;
+
+    @DeleteMapping("/{studentId}")
+    @PreAuthorize("hasRole('DIRECTOR')")
+    @Operation(
+            summary = "학생 삭제 (원장 전용)",
+            description = "삭제 상태 기록 및 반 배정 해제. 학생 화면에서는 제외하고 기존 첨삭·메모·인사이트는 보존합니다. 재삭제·타 기관·없는 학생은 404입니다.")
+    public ResponseEntity<Void> deleteStudent(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserPrincipal principal,
+            @PathVariable Long studentId) {
+        studentService.deleteStudent(principal.academyId(), studentId);
+        return ResponseEntity.noContent().build();
+    }
 
     @Operation(
             summary = "학생 목록 조회 (F08)",

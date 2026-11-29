@@ -17,7 +17,7 @@ public record SavedWorksheetItemResponse(
         StudentSummaryResponse student,
         TeacherSummary teacher,
         @Schema(description = "READY 상태여서 저장본 조회 가능한지. 실제 조회에서 원본·저장본 검증을 추가 수행") boolean canView,
-        @Schema(description = "READY 임시저장이며 업로더 본인이어서 명시적 이어쓰기가 가능한지") boolean canResume) {
+        @Schema(description = "READY 임시저장·업로더 본인·연결 학생 미삭제여서 명시적 이어쓰기가 가능한지") boolean canResume) {
     public record TeacherSummary(Long teacherId, String name) {}
 
     public static SavedWorksheetItemResponse from(SavedWorksheetRow row, Long userId) {
@@ -35,10 +35,12 @@ public record SavedWorksheetItemResponse(
                         row.grade(),
                         className == null || className.isBlank() ? null : className,
                         row.gradeId(),
-                        row.classId()),
+                        row.classId(),
+                        row.studentDeletedAt() != null),
                 new TeacherSummary(row.teacherId(), row.teacherName()),
                 ready,
                 ready
+                        && row.studentDeletedAt() == null
                         && row.saveStatus() == WorksheetSaveStatus.TEMP_SAVED
                         && row.teacherId().equals(userId));
     }

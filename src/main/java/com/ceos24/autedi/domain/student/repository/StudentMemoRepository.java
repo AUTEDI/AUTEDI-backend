@@ -1,8 +1,10 @@
 package com.ceos24.autedi.domain.student.repository;
 
 import com.ceos24.autedi.domain.student.entity.StudentMemo;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -13,9 +15,15 @@ public interface StudentMemoRepository extends JpaRepository<StudentMemo, Long> 
             value =
                     """
                     select m from StudentMemo m join fetch m.author
-                    where m.student.id = :studentId
+                    where m.student.id = :studentId and m.deletedAt is null and m.student.deletedAt is null
                     order by m.createdAt desc, m.id desc
                     """,
-            countQuery = "select count(m) from StudentMemo m where m.student.id = :studentId")
+            countQuery =
+                    "select count(m) from StudentMemo m where m.student.id = :studentId and m.deletedAt is null and m.student.deletedAt is null")
     Page<StudentMemo> findPageByStudentId(Long studentId, Pageable pageable);
+
+    @EntityGraph(attributePaths = "author")
+    @Query(
+            "select m from StudentMemo m where m.id=:memoId and m.student.id=:studentId and m.deletedAt is null and m.student.deletedAt is null")
+    Optional<StudentMemo> findActiveByIdAndStudentId(Long memoId, Long studentId);
 }

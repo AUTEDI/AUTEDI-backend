@@ -6,6 +6,7 @@ import com.ceos24.autedi.domain.generation.entity.GenerationClientMode;
 import com.ceos24.autedi.domain.generation.entity.GenerationStatus;
 import com.ceos24.autedi.domain.generation.entity.WorksheetGeneration;
 import com.ceos24.autedi.domain.generation.repository.WorksheetGenerationRepository;
+import com.ceos24.autedi.domain.student.repository.StudentRepository;
 import com.ceos24.autedi.domain.user.entity.User;
 import com.ceos24.autedi.domain.user.repository.UserRepository;
 import com.ceos24.autedi.domain.worksheet.entity.Worksheet;
@@ -34,6 +35,7 @@ public class WorksheetGenerationService {
     private final WorksheetSettingRepository settings;
     private final WorksheetGenerationRepository generations;
     private final UserRepository users;
+    private final StudentRepository students;
     private final ApplicationEventPublisher events;
     private final GenerationTranscriptionReuse transcriptionReuse;
     private final GenerationContractSelector contracts;
@@ -93,6 +95,12 @@ public class WorksheetGenerationService {
             String key,
             List<Map<String, String>> snapshot,
             WorksheetGeneration previous) {
+        if (worksheet.getStudent() != null)
+            students.findLockedByIdAndAcademyId(
+                            worksheet.getStudent().getId(),
+                            worksheet.getAcademy().getId())
+                    .orElseThrow(() -> new CustomException(ErrorCode.STUDENT_NOT_FOUND));
+
         GenerationClientMode mode = previous != null && previous.getClientMode() != null
                 ? previous.getClientMode()
                 : configuredClient != null

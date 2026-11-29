@@ -194,7 +194,7 @@ public class WorksheetService {
             }
         }
         var student = studentRepository
-                .findByIdAndAcademyId(request.studentId(), academyId)
+                .findLockedByIdAndAcademyId(request.studentId(), academyId)
                 .orElseThrow(() -> new CustomException(ErrorCode.STUDENT_NOT_FOUND));
         worksheet.updateMetadata(request.title(), student);
         // 버전·감사 시각을 확정한 뒤 응답 ETag를 만든다.

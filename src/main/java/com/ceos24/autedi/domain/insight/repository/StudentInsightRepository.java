@@ -15,7 +15,7 @@ public interface StudentInsightRepository extends JpaRepository<StudentInsight, 
                 r.worksheetId, r.revision, r.schemaVersion, r.sourceFileHash, g.id, w.completedAt)
             from WorksheetSavedResult r join r.worksheet w join w.student s join w.user u
             left join r.sourceGeneration g
-            where s.id=:studentId and s.academy.id=:academyId and w.academy.id=:academyId and u.academy.id=:academyId
+            where s.id=:studentId and s.deletedAt is null and s.academy.id=:academyId and w.academy.id=:academyId and u.academy.id=:academyId
               and w.saveStatus=com.ceos24.autedi.domain.worksheet.entity.WorksheetSaveStatus.COMPLETED
               and w.deletedAt is null and w.completedAt>=:from and w.completedAt<:until
               and g.status=com.ceos24.autedi.domain.generation.entity.GenerationStatus.SUCCEEDED
@@ -31,7 +31,7 @@ public interface StudentInsightRepository extends JpaRepository<StudentInsight, 
             select new com.ceos24.autedi.domain.insight.repository.InsightSnapshot(r.schemaVersion, r.snapshot)
             from WorksheetSavedResult r join r.worksheet w join w.student s
             where r.worksheetId=:worksheetId and r.revision=:revision and s.id=:studentId
-              and s.academy.id=:academyId and w.academy.id=:academyId and w.deletedAt is null
+              and s.academy.id=:academyId and s.deletedAt is null and w.academy.id=:academyId and w.deletedAt is null
               and w.saveStatus=com.ceos24.autedi.domain.worksheet.entity.WorksheetSaveStatus.COMPLETED
             """)
     Optional<InsightSnapshot> findSnapshot(Long academyId, Long studentId, Long worksheetId, long revision);

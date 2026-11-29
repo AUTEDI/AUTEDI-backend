@@ -15,6 +15,8 @@ import com.ceos24.autedi.domain.student.repository.StudentRepository;
 import com.ceos24.autedi.global.exception.CustomException;
 import com.ceos24.autedi.global.exception.ErrorCode;
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -29,6 +31,18 @@ public class StudentService {
     private final StudentRepository studentRepository;
     private final AcademySettingsService settings;
     private final EntityManager entityManager;
+
+    @Transactional
+    public void deleteStudent(Long academyId, Long studentId) {
+        // 반 관리·학생 등록/수정과 동일하게 학원 → 학생 순서로 잠근다.
+        settings.prepare(academyId);
+        Student student = studentRepository
+                .findLockedByIdAndAcademyId(studentId, academyId)
+                .orElseThrow(() -> new CustomException(ErrorCode.STUDENT_NOT_FOUND));
+        entityManager.refresh(student);
+        student.delete(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
+        studentRepository.flush();
+    }
 
     @Transactional
     public StudentResponse createStudent(Long academyId, StudentCreateRequest request) {

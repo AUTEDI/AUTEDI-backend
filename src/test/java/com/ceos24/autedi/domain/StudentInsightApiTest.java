@@ -498,6 +498,32 @@ class StudentInsightApiTest {
         return call(get(path()), u);
     }
 
+    @Autowired
+    private com.ceos24.autedi.domain.student.service.StudentService studentService;
+
+    @Test
+    void deletionDuringAiCallCannotReplaceTheLastInsightAndReleasesThePermit() throws Exception {
+        generate(owner).andExpect(status().isOk());
+        var generatedAt = insights.findById(student.getId()).orElseThrow().getGeneratedAt();
+        tx.executeWithoutResult(s -> completed(0, GenerationClientMode.TERRA, true));
+        doAnswer(call -> {
+                    studentService.deleteStudent(owner.getAcademy().getId(), student.getId());
+                    return answer(call.getArgument(0));
+                })
+                .when(client)
+                .generate(anyString());
+        generate(owner)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("STUDENT_001"));
+        read(owner).andExpect(status().isNotFound());
+        assertThat(insights.findById(student.getId()).orElseThrow().getGeneratedAt())
+                .isEqualTo(generatedAt);
+        verify(client, times(2)).generate(anyString());
+        try (var permit = limiter.tryInsight()) {
+            assertThat(permit).isNotNull();
+        }
+    }
+
     private ResultActions generate(User u) throws Exception {
         return call(post(path() + "/generations"), u);
     }
