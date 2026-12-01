@@ -97,6 +97,7 @@ erDiagram
         BIGINT id PK
         BIGINT academy_id FK
         BIGINT invited_by FK
+        VARCHAR name
         VARCHAR email
         CHAR token_hash UK
         VARCHAR status
@@ -409,6 +410,7 @@ erDiagram
 | `id` | `BIGINT UNSIGNED` | X | `AUTO_INCREMENT` | **PK** | 초대 고유 ID (`invitationId`) |
 | `academy_id` | `BIGINT UNSIGNED` | X | - | **FK** (`academies.id`) | 초대하는 학원 ID |
 | `invited_by` | `BIGINT UNSIGNED` | X | - | **FK** (`users.id`) | 초대를 발송한 최고 관리자(원장) ID |
+| `name` | `VARCHAR(50)` | O | `NULL` | - | **v4 추가** — 초대받을 선생님 이름. 초대 시 입력한 경우만 저장 |
 | `email` | `VARCHAR(255)` | X | - | `INDEX(email, status)` | 초대받을 선생님 이메일 |
 | `token_hash` | `CHAR(64)` | X | - | **UNIQUE** (`UK_invitation_token`) | 초대 링크에 포함된 일회용 인증 토큰의 SHA-256 해시 |
 | `status` | `VARCHAR(20)` | X | `'PENDING'` | `INDEX` | 초대 상태 (`PENDING`: 대기, `ACCEPTED`: 수락완료, `EXPIRED`: 만료, `REVOKED`: 취소) |
@@ -812,6 +814,7 @@ erDiagram
 
 - **신규 테이블 3개**: ④-1 `qr_session`, ⑰ `worksheet_transcriptions`, ⑱ `worksheet_generation_results`.
 - **`users`**: `phone_number`, `hire_date` 추가.
+- **`user_invitations`**: `name` 추가.
 - **`refresh_tokens`**: `qr_session_id` 추가(QR 로그인 토큰 표시).
 - **`worksheet_generations`**: `client_mode`, `request_ai_profile`, `retry_of_generation_id`, `input_transcription_id` 추가. `version`은 JPA `@Version`으로 정정, 멱등키 UNIQUE 이름을 `UK_generation_idempotency_key`로 정정.
 - **`corrections`**: `v11_details`, `is_applied` 추가. v3에서 NOT NULL로 적었던 `action`, `feedback_type`, `issue_kinds`, `anchor`, `location_uncertain`, `warnings`, `requires_review`는 엔티티 기준으로 NULL 허용으로 정정(v1.1 카드는 `v11_details`에 상세 보존).
