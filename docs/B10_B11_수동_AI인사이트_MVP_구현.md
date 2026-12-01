@@ -106,7 +106,7 @@ AiExecutionLimiter는 기존 app.generation.worker-count와 같은 전체 실행
 
 새 student_insights 테이블은 학생 PK/FK 하나당 최신 READY/NO_FEEDBACK 결과 한 행을 보관한다. 결과 JSON, 최대 10개 후보 출처, hash, 실제 사용 건수, 모델·프롬프트·스키마 버전, 분석 기간, 생성자·시각, 감사·낙관적 락 필드를 보관한다. 기존 테이블과 학습지 snapshot 구조는 변경하지 않는다. 생성 중/실패 행이나 과거 결과 이력은 보관하지 않는다.
 
-운영 배포 전 `infra/db/2026-11-28_student_insights.sql`을 적용해야 한다. 기존 students/users의 BIGINT 타입과 일치해야 하며 MySQL DDL은 자동 커밋이다. SQL은 운영 DB에서 아직 실행하지 않았다. ERD v3에는 실제 추가한 테이블과 관계만 반영했다.
+운영 배포 전 `infra/db/2026-11-28_student_insights.sql`을 적용해야 한다. 기존 students/users의 BIGINT 타입과 일치해야 하며 MySQL DDL은 자동 커밋이다. SQL은 운영 DB에서 아직 실행하지 않았다. ERD v4에는 실제 추가한 테이블과 관계만 반영했다.
 
 설정은 AI_INSIGHT_MODEL(기본 기존 첨삭 모델 gpt-6.1-terra), AI_INSIGHT_REQUEST_TIMEOUT(기본 60s, 최대 90s), AI_INSIGHT_MAX_OUTPUT_TOKENS(기본 2400, 최대 4000)이다. endpoint/key는 app.ai.insight.*를 우선하고 기존 app.ai.terra.* 및 OPENAI_API_KEY를 재사용한다. 정상 조회·자료 부족·캐시 재사용에는 키가 없어도 되고 실제 생성 요청에서만 설정 오류를 반환한다.
 

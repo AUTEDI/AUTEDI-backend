@@ -1,4 +1,4 @@
-# ERD v3 (corrections 확장)
+# ERD v4 (기능명세서 v2 반영)
 
 - **DBMS**: MySQL 8.0+ (InnoDB, `utf8mb4_0900_ai_ci`)
 - **작성 기준**:
@@ -10,6 +10,9 @@
     6. **수동 AI 인사이트 (B10·B11)**: 학생별 최신 인사이트·수업 추천 한 개, 입력 식별값·후보 근거·생성자·분석 범위 보관
     7. **학원 학년·반 설정**: 학원별 기본·추가 학년 사용 여부, 반 목록 관리, 학생의 학년/반 ID 연결 및 기존 데이터 이관
     8. **학생·메모 삭제 및 메모 수정**: 학생 삭제 상태·반 배정 해제, 기존 메모 테이블의 수정/삭제 시각 추가. 이력·첨삭 snapshot 보존
+    9. **QR 로그인·사진 업로드 연계 (v4 반영)**: QR 세션 테이블 `qr_session`, 리프레시 토큰의 QR 연결 표시 `refresh_tokens.qr_session_id`
+    10. **AI 생성 계약 v1.1 (v4 반영)**: 확정 전사문 `worksheet_transcriptions`, 최초 응답·검증 결과 아카이브 `worksheet_generation_results`, 생성 작업의 실행 프로필·재시도 원본·전사 연결, 첨삭 카드의 v1.1 상세·적용 여부
+    11. **선생님 프로필·코멘트 색상 (v4 반영)**: `users.phone_number`·`hire_date`, `comments.color`
 
 ---
 
@@ -53,6 +56,17 @@ erDiagram
     corrections |o--o{ comments : "1:N (보충 설명 대상, correction_id NULL 허용)"
     worksheet_generations ||--o{ corrections : "1:N (생성 작업 결과)"
 
+    worksheet_generations ||--o{ worksheet_transcriptions : "1:N (생성 작업별 확정 전사문)"
+    worksheet_pages ||--o{ worksheet_transcriptions : "1:N (페이지별 전사문)"
+    worksheet_generations ||--o{ worksheet_generation_results : "1:N (생성 결과 아카이브)"
+    worksheet_pages ||--o{ worksheet_generation_results : "1:N (페이지별 결과)"
+    worksheet_transcriptions ||--o{ worksheet_generation_results : "1:N (결과가 기준으로 한 전사문)"
+    worksheet_generations |o--o{ worksheet_generations : "1:N (재시도 원본, 논리 참조)"
+
+    users ||--o{ qr_session : "1:N (QR 세션 생성자, 논리 참조)"
+    worksheets |o--o{ qr_session : "1:N (파일 교체 대상, NULL 허용, 논리 참조)"
+    qr_session |o--o{ refresh_tokens : "1:N (QR 로그인 토큰 표시, 논리 참조)"
+
     academies {
         BIGINT id PK
         VARCHAR name
@@ -71,6 +85,8 @@ erDiagram
         VARCHAR name
         VARCHAR role
         VARCHAR status
+        VARCHAR phone_number
+        DATE hire_date
         BIGINT invited_by FK
         DATETIME last_login_at
         DATETIME created_at
@@ -94,7 +110,20 @@ erDiagram
         BIGINT user_id FK
         CHAR token_hash UK
         DATETIME expires_at
+        VARCHAR qr_session_id "QR 로그인으로 발급된 토큰 표시, NULL 허용"
         DATETIME revoked_at
+        DATETIME created_at
+    }
+
+    qr_session {
+        BIGINT id PK
+        VARCHAR session_id UK "UUID, 노트북 사용"
+        VARCHAR qr_token UK "일회용, 휴대폰(QR) 사용"
+        BIGINT user_id "생성자"
+        BIGINT worksheet_id "파일 교체 대상, NULL 허용"
+        ENUM status "PENDING / SCANNED / APPROVED / COMPLETED / REJECTED / EXPIRED"
+        DATETIME expires_at
+        DATETIME uploaded_at "QR 하나당 업로드 1회"
         DATETIME created_at
     }
 
@@ -183,13 +212,17 @@ erDiagram
         VARCHAR idempotency_key UK
         VARCHAR status
         VARCHAR current_stage
+        VARCHAR client_mode "LEGACY_MOCK / FIXED / TERRA"
+        JSON request_ai_profile "접수 당시 계약·프롬프트 프로필"
         CHAR request_file_hash
         JSON request_settings_snapshot
         BOOLEAN is_retryable
         VARCHAR error_code
         TEXT error_message
         INT retry_count
-        INT version "If-Match 논의 대상"
+        BIGINT retry_of_generation_id "재시도 원본 작업, 논리 참조"
+        BIGINT input_transcription_id "확정 전사문, 논리 참조"
+        INT version "JPA 낙관적 락"
         DATETIME started_at
         DATETIME completed_at
         DATETIME created_at
@@ -207,12 +240,55 @@ erDiagram
         TEXT content
         TEXT explanation
         JSON regions
+        VARCHAR action "REPLACE / GUIDANCE"
+        VARCHAR feedback_type "CORRECTION / SUGGESTION"
+        JSON issue_kinds
+        JSON anchor
+        JSON v11_details "v1.1 카드 전체 원문 연결·동작"
+        BOOLEAN location_uncertain
+        JSON warnings
+        BOOLEAN requires_review
         BOOLEAN is_edited
+        BOOLEAN is_applied "첨삭 적용 여부, 기본 TRUE"
         VARCHAR status
         INT version "If-Match 논의 대상"
         DATETIME deleted_at
         DATETIME created_at
         DATETIME updated_at
+    }
+
+    worksheet_transcriptions {
+        BIGINT id PK
+        BIGINT generation_id FK
+        BIGINT page_id FK
+        INT page_number
+        CHAR source_file_hash
+        VARCHAR source_image_url
+        CHAR source_image_hash
+        INT image_width
+        INT image_height
+        VARCHAR model
+        VARCHAR normalization_version
+        LONGTEXT transcription_text
+        CHAR text_hash
+        DATETIME created_at
+    }
+
+    worksheet_generation_results {
+        BIGINT id PK
+        BIGINT generation_id FK
+        BIGINT page_id FK
+        BIGINT transcription_id FK
+        VARCHAR status "VALIDATED / UNREADABLE"
+        VARCHAR model
+        VARCHAR contract_version
+        VARCHAR prompt_version
+        VARCHAR validation_version
+        LONGTEXT raw_response
+        JSON validation_result
+        JSON correction_links
+        TEXT parse_error
+        DATETIME created_at
     }
 
     comments {
@@ -221,6 +297,7 @@ erDiagram
         BIGINT page_id FK
         BIGINT user_id FK
         VARCHAR highlight_type
+        VARCHAR color "RED / BLUE / YELLOW / GREEN"
         JSON regions
         TEXT content
         VARCHAR feedback_type "CORRECTION / SUGGESTION / GENERAL / SUPPLEMENT"
@@ -313,6 +390,8 @@ erDiagram
 | `name` | `VARCHAR(50)` | X | - | - | 회원 이름 (원장/선생님 실명) |
 | `role` | `VARCHAR(20)` | X | `'TEACHER'` | `CHECK (role IN ('DIRECTOR', 'TEACHER'))` | 권한 (`DIRECTOR`: 최고 관리자/원장 — 개발자가 직접 부여, `TEACHER`: 선생님) |
 | `status` | `VARCHAR(20)` | X | `'ACTIVE'` | `INDEX` | 계정 상태 (`ACTIVE`: 활성, `INACTIVE`: 비활성/퇴사, `LOCKED`: 잠김) |
+| `phone_number` | `VARCHAR(20)` | O | `NULL` | - | **v4 추가** — 회원 연락처. 선택 입력 |
+| `hire_date` | `DATE` | O | `NULL` | - | **v4 추가** — 입사일. 선택 입력 |
 | `invited_by` | `BIGINT UNSIGNED` | O | `NULL` | **FK** (`users.id`) | 초대한 원장의 `user_id` (개발자가 직접 생성한 원장 계정은 `NULL`) |
 | `last_login_at` | `DATETIME(3)` | O | `NULL` | - | 마지막 로그인 일시 |
 | `created_at` | `DATETIME(3)` | X | `CURRENT_TIMESTAMP(3)` | - | 가입 완료 일시 |
@@ -350,8 +429,30 @@ erDiagram
 | `user_id` | `BIGINT UNSIGNED` | X | - | **FK** (`users.id`), `INDEX` | 소유 회원 ID |
 | `token_hash` | `CHAR(64)` | X | - | **UNIQUE** | 발급된 Refresh Token 해시값 |
 | `expires_at` | `DATETIME(3)` | X | - | `INDEX` | 토큰 만료 일시 |
+| `qr_session_id` | `VARCHAR(36)` | O | `NULL` | - | **v4 추가** — QR 로그인·연결로 발급된 토큰이 속한 QR 세션 ID(`qr_session.session_id`). 일반 로그인은 NULL. 재발급 시 새 토큰에도 유지하며, QR 업로드의 대상 검증에 사용. FK 없음 |
 | `revoked_at` | `DATETIME(3)` | O | `NULL` | - | 로그아웃 또는 강제 만료 처리 일시 (`NULL`이면 유효) |
 | `created_at` | `DATETIME(3)` | X | `CURRENT_TIMESTAMP(3)` | - | 발급 일시 |
+
+---
+
+### ④-1 `qr_session` (QR 로그인·사진 업로드 연계 세션)
+
+> **관련 API**: `POST /auth/qr-sessions`, `/scan`, `/{sessionId}/approve`, `/{sessionId}/reject`, `/status`, `/token`, `/link` (API 명세 2.4). 노트북이 QR을 만들고 휴대폰이 스캔해 로그인하거나, 이미 로그인된 휴대폰이 연결해 학습지 사진을 올린다. [변경 SQL](../infra/db/2026-11-12_qr_login.sql)
+
+| 필드명 | 데이터 타입 | NULL 허용 | 기본값 | 제약 조건 / 인덱스 | 설명 및 비즈니스 조건 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | X | `AUTO_INCREMENT` | **PK** | QR 세션 행 ID |
+| `session_id` | `VARCHAR(36)` | X | - | **UNIQUE** (`uk_qr_session_session_id`) | UUID v4. 노트북이 상태 확인·승인·거절에 사용하며 QR에는 담지 않음 |
+| `qr_token` | `VARCHAR(64)` | X | - | **UNIQUE** (`uk_qr_session_qr_token`) | 휴대폰(QR 링크)이 사용하는 일회용 토큰 |
+| `user_id` | `BIGINT` | X | - | 애플리케이션 검증 | QR 세션 생성자. 승인·거절은 생성자만 가능. FK 없음 |
+| `worksheet_id` | `BIGINT` | O | `NULL` | 애플리케이션 검증 | 지정하면 해당 학습지 파일 교체용, NULL이면 신규 업로드용. FK 없음 |
+| `status` | `ENUM` | X | `PENDING` | 애플리케이션 상태 전이 검증 | `PENDING`, `SCANNED`, `APPROVED`, `COMPLETED`, `REJECTED`, `EXPIRED`. 허용 전이: PENDING→SCANNED→APPROVED→COMPLETED, PENDING/SCANNED→REJECTED, 종료 전 상태→EXPIRED, 로그인된 휴대폰 연결(link) 경로의 PENDING→COMPLETED |
+| `expires_at` | `DATETIME(6)` | X | - | - | 만료 시각. 지난 활성 세션은 조회 시 `EXPIRED`로 처리 |
+| `uploaded_at` | `DATETIME(6)` | O | `NULL` | - | QR로 사진을 올린 시각. 값이 있으면 이 QR로는 더 올릴 수 없음(QR 하나당 사진 한 번) |
+| `created_at` | `DATETIME(6)` | X | - | JPA 감사 | 생성 시각 |
+
+- `COMPLETED`는 QR 로그인 완료이며 사진 업로드나 첨삭 최종 저장 완료를 뜻하지 않는다.
+- 로그인 토큰 발급 시 `refresh_tokens.qr_session_id`에 세션 ID를 남겨 이후 QR 업로드의 대상 검증에 사용한다. 운영 DB 적용은 `develop`을 `main`에 머지하기 전 수동으로 수행한다.
 
 ---
 
@@ -436,16 +537,20 @@ erDiagram
 | `id` | `BIGINT UNSIGNED` | X | `AUTO_INCREMENT` | **PK** | 생성 작업 고유 ID (`generationId`) |
 | `worksheet_id` | `BIGINT UNSIGNED` | X | - | **FK** (`worksheets.id`), `INDEX(worksheet_id, created_at DESC)` | 소속 학습지 ID |
 | `requested_by` | `BIGINT UNSIGNED` | X | - | **FK** (`users.id`), `INDEX` | AI 첨삭 생성을 요청한 회원 ID (유료 API 호출 이력 추적용) |
-| `idempotency_key` | `VARCHAR(100)` | X | - | **UNIQUE** (`UK_idempotency_key`) | `Idempotency-Key` 헤더 값 (중복 요청 방지) |
+| `idempotency_key` | `VARCHAR(100)` | X | - | **UNIQUE** (`UK_generation_idempotency_key`) | `Idempotency-Key` 헤더 값 (중복 요청 방지) |
 | `status` | `VARCHAR(30)` | X | `'PENDING'` | `INDEX` | 작업 상태 (`PENDING`: 대기, `RUNNING`: 실행, `SUCCEEDED`: 성공, `FAILED`: 실패) |
 | `current_stage` | `VARCHAR(30)` | X | `'QUEUED'` | - | 처리 단계 (`QUEUED`, `OCR`, `AI_CORRECTION`, `COMPLETED`) |
+| `client_mode` | `VARCHAR(30)` | O | `NULL` | enum 문자열 (`updatable=false`) | **v4 추가** — 접수 당시 실행 경로 (`LEGACY_MOCK`, `FIXED`, `TERRA`). NULL인 과거 작업은 새 워커가 자동 실행하지 않음 |
+| `request_ai_profile` | `JSON` | O | `NULL` | `updatable=false` | **v4 추가** — 접수 당시 AI 계약 버전·프롬프트 후보·결과 메타데이터 프로필. 과거 요청은 불변 보존 |
 | `request_file_hash` | `CHAR(64)` | X | - | - | 작업 요청 당시의 `worksheets.file_hash` (#8 재시도 시 파일 동일 여부 검증용) |
 | `request_settings_snapshot` | `JSON` | X | - | - | 작업 요청 당시의 `areas[{area, level}]` 스냅샷 (#8 재시도 시 설정 동일 여부 검증용) |
 | `is_retryable` | `BOOLEAN` | X | `FALSE` | - | 실패 시 재시도 가능 여부 (일시적 타임아웃/외부 API 오류 등은 `TRUE`) |
 | `error_code` | `VARCHAR(50)` | O | `NULL` | - | 실패 시 오류 코드 |
 | `error_message` | `TEXT` | O | `NULL` | - | 실패 시 상세 오류 내용 |
 | `retry_count` | `INT UNSIGNED` | X | `0` | - | 재시도 횟수 |
-| `version` | `INT UNSIGNED` | X | `1` | *(팀 논의 대상)* | `If-Match` 헤더 검증용 버전 (제거 합의 시 생략 가능) |
+| `retry_of_generation_id` | `BIGINT` | O | `NULL` | 애플리케이션 검증 | **v4 추가** — #8 재시도의 원본 생성 작업 ID. FK 없음 |
+| `input_transcription_id` | `BIGINT` | O | `NULL` | 애플리케이션 검증 | **v4 추가** — OCR 단계에서 확정한 전사문(`worksheet_transcriptions.id`). JSON anchor와 같은 논리 참조이며 저장·재사용 시 학원/학습지/파일/PNG 연결을 확인. FK 없음 |
+| `version` | `INT UNSIGNED` | X | `1` | JPA `@Version` | 생성 작업 동시 변경 감지용 낙관적 락 버전 |
 | `started_at` | `DATETIME(3)` | O | `NULL` | - | 작업 실행 시작 시각 |
 | `completed_at` | `DATETIME(3)` | O | `NULL` | - | 작업 종료(성공/실패) 시각 |
 | `created_at` | `DATETIME(3)` | X | `CURRENT_TIMESTAMP(3)` | - | 요청 생성 시각 |
@@ -471,18 +576,20 @@ erDiagram
 | `explanation` | `TEXT` | X | - | - | 교사용 설명 (#12 수정 시 변경 불가) |
 | `regions` | `JSON` | X | - | - | 페이지 내 위치/좌표 배열 (예: `[{"x": 10, "y": 20, "width": 100, "height": 30}]`) |
 | `is_edited` | `BOOLEAN` | X | `FALSE` | - | 교사 편집 여부 (`TRUE`일 때 프론트에서 “설명이 AI 최초 제안 기준임” 표시 — #12 조건) |
+| `is_applied` | `BOOLEAN` | X | `TRUE` | - | **v4 추가** — 교사가 해당 첨삭을 적용한 상태인지 여부. 삭제 상태 `status`와 독립 |
+| `v11_details` | `JSON` | O | `NULL` | 애플리케이션 검증 (연속된 같은 전사 줄) | **v4 추가** — v1.1 카드의 전체 원문 연결(`anchors[]`), 수정 범위(`revisionScope`), 최초·현재 동작(`aiInitialEdit`, `edit`), 서버 검증 경고(`warnings`). 단일 `anchor`로 축약하지 않음. v1 카드는 NULL |
 | `status` | `VARCHAR(20)` | X | `'ACTIVE'` | - | 삭제 상태 (`ACTIVE`: 활성, `DELETED`: 삭제됨) — #10 기본값 `ACTIVE`, #13·#14 상태 전환 |
 | `version` | `INT UNSIGNED` | X | `1` | *(팀 논의 대상)* | `If-Match` 헤더 검증용 버전 (제거 합의 시 생략 가능) |
 | `deleted_at` | `DATETIME(3)` | O | `NULL` | - | 삭제 일시 (`ACTIVE` 복원 시 `NULL` 처리) |
 | `created_at` | `DATETIME(3)` | X | `CURRENT_TIMESTAMP(3)` | - | 생성 일시 |
 | `updated_at` | `DATETIME(3)` | X | `CURRENT_TIMESTAMP(3)` | `ON UPDATE` | 수정 일시 |
-| `action` | `VARCHAR(20)` | X | - | `CHECK (action IN ('REPLACE', 'GUIDANCE'))` | **v3 추가** — 제안 동작 (`REPLACE`: 원문 교체 제안, `GUIDANCE`: 내용 보완 안내). `GUIDANCE`는 `area='CONTENT_SUMMARY'`일 때만 허용하며, 기존 `ai_initial_content`·`content`에 보완 안내를 저장하고 원문 교체에 사용하지 않음. `REVIEW`는 이 테이블에 저장하지 않음 |
-| `feedback_type` | `VARCHAR(20)` | X | - | `CHECK (feedback_type IN ('CORRECTION', 'SUGGESTION'))` | **v3 추가** — 첨삭 유형 (`CORRECTION`: 명확한 오류 수정 또는 필수 보완 안내, `SUGGESTION`: 선택적 개선 제안). 문제 종류 및 삭제 상태와 구분하며 #12 수정 시 변경 불가 |
-| `issue_kinds` | `JSON` | X | - | 애플리케이션 검증 (허용값·최소 1개·중복 없음) | **v3 추가** — 문제 종류 배열 (`grammar`, `spelling`, `punctuation`, `vocabulary`, `sentence_structure`, `content`). 한 카드에 여러 종류를 담되 대표 영역은 기존 `area` 하나만 사용하며 꺼진 영역의 수정을 우회해서 포함하지 않음 |
-| `anchor` | `JSON` | X | - | 애플리케이션 검증 (불변 전사 버전·원문 일치) | **v3 추가** — `transcription_id`, `line_id`, `occurrence`, `start`, `end`를 보존. 원문은 기존 `original_text`를 사용하며 한 전사 줄 안의 정확한 부분문자열만 허용. 줄·등장 순서는 1부터, 문자 위치는 줄 내부 UTF-16 기준 0부터·end 미포함. 전사 식별자는 JSON 내 논리 참조이며 전사 저장 구조는 후속 설계, DB FK를 의미하지 않음 |
-| `location_uncertain` | `BOOLEAN` | X | - | - | **v3 추가** — 모델이 기준 PNG에서 원문 위치를 불확실하게 판단했는지 보존. 서버 검증 결과인 `requires_review` 및 교사 수정 여부인 `is_edited`와 구분 |
-| `warnings` | `JSON` | X | - | 애플리케이션 검증 (배열, 경고가 없으면 `[]`) | **v3 추가** — 좌표 누락·잘못된 박스 제외·원문 범위 겹침 등 서버 검증 경고를 보존. 원문 anchor 불일치 등 정상 카드로 사용할 수 없는 후보는 별도 확인 데이터로 보존하며 이 테이블에 억지로 저장하지 않음 |
-| `requires_review` | `BOOLEAN` | X | `FALSE` | 애플리케이션 검증 (`warnings`·위치 불확실성 반영) | **v3 추가** — 이 카드에 서버 검증 경고 또는 모델의 위치 불확실성에 따른 추가 확인이 필요한지 표시. `FALSE`는 AI 첨삭·좌표가 정답이라는 뜻이 아니며 모든 카드는 교사 검토 대상 |
+| `action` | `VARCHAR(20)` | O | - | `CHECK (action IN ('REPLACE', 'GUIDANCE'))` | **v3 추가**(v4에서 NULL 허용으로 정정 — v1.1 카드는 `v11_details` 사용) — 제안 동작 (`REPLACE`: 원문 교체 제안, `GUIDANCE`: 내용 보완 안내). `GUIDANCE`는 `area='CONTENT_SUMMARY'`일 때만 허용하며, 기존 `ai_initial_content`·`content`에 보완 안내를 저장하고 원문 교체에 사용하지 않음. `REVIEW`는 이 테이블에 저장하지 않음 |
+| `feedback_type` | `VARCHAR(20)` | O | - | `CHECK (feedback_type IN ('CORRECTION', 'SUGGESTION'))` | **v3 추가** — 첨삭 유형 (`CORRECTION`: 명확한 오류 수정 또는 필수 보완 안내, `SUGGESTION`: 선택적 개선 제안). 문제 종류 및 삭제 상태와 구분하며 #12 수정 시 변경 불가 |
+| `issue_kinds` | `JSON` | O | - | 애플리케이션 검증 (허용값·최소 1개·중복 없음) | **v3 추가** — 문제 종류 배열 (`grammar`, `spelling`, `punctuation`, `vocabulary`, `sentence_structure`, `content`). 한 카드에 여러 종류를 담되 대표 영역은 기존 `area` 하나만 사용하며 꺼진 영역의 수정을 우회해서 포함하지 않음 |
+| `anchor` | `JSON` | O | - | 애플리케이션 검증 (불변 전사 버전·원문 일치) | **v3 추가** — `transcription_id`, `line_id`, `occurrence`, `start`, `end`를 보존. 원문은 기존 `original_text`를 사용하며 한 전사 줄 안의 정확한 부분문자열만 허용. 줄·등장 순서는 1부터, 문자 위치는 줄 내부 UTF-16 기준 0부터·end 미포함. 전사 식별자는 JSON 내 논리 참조이며 전사 저장 구조는 후속 설계, DB FK를 의미하지 않음 |
+| `location_uncertain` | `BOOLEAN` | O | - | - | **v3 추가** — 모델이 기준 PNG에서 원문 위치를 불확실하게 판단했는지 보존. 서버 검증 결과인 `requires_review` 및 교사 수정 여부인 `is_edited`와 구분 |
+| `warnings` | `JSON` | O | - | 애플리케이션 검증 (배열, 경고가 없으면 `[]`) | **v3 추가** — 좌표 누락·잘못된 박스 제외·원문 범위 겹침 등 서버 검증 경고를 보존. 원문 anchor 불일치 등 정상 카드로 사용할 수 없는 후보는 별도 확인 데이터로 보존하며 이 테이블에 억지로 저장하지 않음 |
+| `requires_review` | `BOOLEAN` | O | `NULL` | 애플리케이션 검증 (`warnings`·위치 불확실성 반영) | **v3 추가** — 이 카드에 서버 검증 경고 또는 모델의 위치 불확실성에 따른 추가 확인이 필요한지 표시. `FALSE`는 AI 첨삭·좌표가 정답이라는 뜻이 아니며 모든 카드는 교사 검토 대상 |
 
 ---
 
@@ -498,6 +605,7 @@ erDiagram
 | `page_id` | `BIGINT UNSIGNED` | X | - | **FK** (`worksheet_pages.id`) | 소속 페이지 ID (`pageId` 필터링 대상) |
 | `user_id` | `BIGINT UNSIGNED` | X | - | **FK** (`users.id`), `INDEX` | 코멘트를 작성한 회원(교사/원장) ID |
 | `highlight_type` | `VARCHAR(20)` | X | - | `CHECK (highlight_type IN ('HIGHLIGHT', 'UNDERLINE'))` | 강조 방식 (`HIGHLIGHT`: 형광펜, `UNDERLINE`: 밑줄) — #18 수정 시 변경 불가 |
+| `color` | `VARCHAR(20)` | X | `'BLUE'` (API) | enum 문자열 | **v4 추가** — 표시 색상 (`RED`, `BLUE`, `YELLOW`, `GREEN`). 생성 시 생략하면 `BLUE`, 수정 시 생략하면 기존 색상 유지. 운영 DB에 컬럼이 없으면 변경 SQL 필요 |
 | `regions` | `JSON` | X | - | - | 선택한 원문 강조 영역 좌표 배열 (`regions`) — #18 수정 시 변경 불가 |
 | `content` | `TEXT` | X | - | `CHECK (CHAR_LENGTH(TRIM(content)) > 0)` | 코멘트 내용 (#17 공백만 있는 문자열 저장 불가 조건 반영) |
 | `feedback_type` | `VARCHAR(20)` | X | `GENERAL` | 애플리케이션 분류 검증 | **B8 추가** — 새 오류 `CORRECTION`, 개선 제안 `SUGGESTION`, 일반 코멘트 `GENERAL`, 기존 첨삭 보충 설명 `SUPPLEMENT`. 기존 코멘트는 GENERAL 유지 |
@@ -649,7 +757,71 @@ erDiagram
 
 ---
 
-## 6. v2 대비 추가 사항
+## 6. AI 생성 계약 v1.1 테이블 명세 (v4 추가)
+
+### ⑰ `worksheet_transcriptions` (확정 전사문)
+
+> **역할**: 페이지의 가변 OCR 캐시(`worksheet_pages.ocr_result`)와 별도로 생성 작업마다 확정한 전사문을 보존한다. 첨삭 anchor의 `transcription_id`가 가리키는 대상이며 갱신 메서드를 제공하지 않는 불변 행(`@Immutable`)이다.
+
+| 필드명 | 데이터 타입 | NULL 허용 | 기본값 | 제약 조건 / 인덱스 | 설명 및 비즈니스 조건 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | X | `AUTO_INCREMENT` | **PK** | 전사문 ID (`transcriptionId`) |
+| `generation_id` | `BIGINT` | X | - | **FK** (`worksheet_generations.id`), `UK(generation_id, page_id)` | 전사문을 확정한 생성 작업 |
+| `page_id` | `BIGINT` | X | - | **FK** (`worksheet_pages.id`), `UK(generation_id, page_id)` | 대상 페이지 |
+| `page_number` | `INT` | X | - | - | 확정 당시 페이지 번호 |
+| `source_file_hash` | `VARCHAR(64)` | X | - | - | 확정 당시 원본 파일 해시(`request_file_hash`) |
+| `source_image_url` | `VARCHAR(500)` | X | - | - | 기준 PNG의 저장 URL. 파일 교체 후에도 같은 이미지를 가리키도록 UUID 저장 URL 고정 |
+| `source_image_hash` | `VARCHAR(64)` | X | - | - | 기준 PNG 해시 |
+| `image_width` | `INT` | X | - | - | 기준 PNG 가로(px) |
+| `image_height` | `INT` | X | - | - | 기준 PNG 세로(px) |
+| `model` | `VARCHAR(100)` | X | - | - | 전사에 사용한 모델 |
+| `normalization_version` | `VARCHAR(100)` | X | - | - | 전사 정규화 규칙 버전 (현재 `LF-PRESERVE-v1`) |
+| `transcription_text` | `LONGTEXT` | X | - | - | 줄바꿈(`\n`)으로 이어 붙인 전사 원문. 줄 번호는 1부터 |
+| `text_hash` | `VARCHAR(64)` | X | - | - | 전사 원문 SHA-256 |
+| `created_at` | `DATETIME(6)` | X | - | JPA 감사 | 확정 시각 |
+
+---
+
+### ⑱ `worksheet_generation_results` (생성 결과 불변 아카이브)
+
+> **역할**: AI의 최초 원문 응답과 서버 검증 결과를 페이지 단위로 보존한다. 정상 카드로 쓸 수 없는 확인·제외 후보도 `validation_result`에 남기며, 정상 카드와의 연결은 `correction_links`로 기록한다. `@Immutable`이다.
+
+| 필드명 | 데이터 타입 | NULL 허용 | 기본값 | 제약 조건 / 인덱스 | 설명 및 비즈니스 조건 |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `BIGINT` | X | `AUTO_INCREMENT` | **PK** | 결과 ID |
+| `generation_id` | `BIGINT` | X | - | **FK** (`worksheet_generations.id`), `UK(generation_id, page_id)` | 소속 생성 작업 |
+| `page_id` | `BIGINT` | X | - | **FK** (`worksheet_pages.id`), `UK(generation_id, page_id)` | 대상 페이지 |
+| `transcription_id` | `BIGINT` | X | - | **FK** (`worksheet_transcriptions.id`) | 이 결과가 기준으로 삼은 전사문 |
+| `status` | `VARCHAR(20)` | X | - | `CHECK` (`CHK_generation_result_status`) | `VALIDATED`: 해석·검증 성공, `UNREADABLE`: 응답 해석 실패 |
+| `model` | `VARCHAR(100)` | X | - | - | 첨삭 생성 모델 |
+| `contract_version` | `VARCHAR(100)` | X | - | - | AI 응답 계약 버전 (v1 / v1.1) |
+| `prompt_version` | `VARCHAR(100)` | X | - | - | 프롬프트 버전 |
+| `validation_version` | `VARCHAR(100)` | X | - | - | 서버 검증 규칙 버전 |
+| `raw_response` | `LONGTEXT` | X | - | - | AI 원문 응답 그대로 보존 |
+| `validation_result` | `JSON` | O | `NULL` | `CHECK` | 검증 결과(정상·확인 필요·제외 후보 전체). `VALIDATED`일 때만 값이 있고 `UNREADABLE`이면 NULL |
+| `correction_links` | `JSON` | X | - | - | 결과와 저장된 `corrections` 카드의 연결 목록. `UNREADABLE`이면 빈 배열 |
+| `parse_error` | `TEXT` | O | `NULL` | `CHECK` | 해석 실패 사유. `UNREADABLE`일 때만 값이 있음 |
+| `created_at` | `DATETIME(6)` | X | - | JPA 감사 | 저장 시각 |
+
+- `status`, `validation_result`, `parse_error`는 `VALIDATED`이면 검증 결과만, `UNREADABLE`이면 해석 실패 사유만 갖도록 CHECK로 묶여 있다.
+- 두 테이블 모두 별도 변경 SQL이 `infra/db`에 없고 JPA 엔티티 정의 기준으로 작성했다. 운영 DB 적용 여부는 배포 담당자가 확인해야 한다.
+
+---
+
+## 7. v3 대비 v4 변경 사항
+
+- **신규 테이블 3개**: ④-1 `qr_session`, ⑰ `worksheet_transcriptions`, ⑱ `worksheet_generation_results`.
+- **`users`**: `phone_number`, `hire_date` 추가.
+- **`refresh_tokens`**: `qr_session_id` 추가(QR 로그인 토큰 표시).
+- **`worksheet_generations`**: `client_mode`, `request_ai_profile`, `retry_of_generation_id`, `input_transcription_id` 추가. `version`은 JPA `@Version`으로 정정, 멱등키 UNIQUE 이름을 `UK_generation_idempotency_key`로 정정.
+- **`corrections`**: `v11_details`, `is_applied` 추가. v3에서 NOT NULL로 적었던 `action`, `feedback_type`, `issue_kinds`, `anchor`, `location_uncertain`, `warnings`, `requires_review`는 엔티티 기준으로 NULL 허용으로 정정(v1.1 카드는 `v11_details`에 상세 보존).
+- **`comments`**: `color` 추가.
+- 신규 FK 없는 논리 참조(`qr_session.user_id`·`worksheet_id`, `refresh_tokens.qr_session_id`, `worksheet_generations.retry_of_generation_id`·`input_transcription_id`)는 Mermaid에 논리 참조로 표시했다.
+- 기존 v3 문서의 이전 변경 이력은 아래 8절에 그대로 유지한다.
+
+---
+
+## 8. v2 대비 추가 사항 (v3 문서 기준 이력)
 
 - ⑨ `corrections` 설명 표에 `action`, `feedback_type`, `issue_kinds`, `anchor`, `location_uncertain`, `warnings`, `requires_review` 7개 필드를 추가했다. 원문 교체와 내용 안내, 첨삭 유형과 문제 종류, 원문 연결과 검토 경고를 구분한다.
 - 기존 `area`, `original_text`, `ai_initial_content`, `content`, `regions` 등을 재사용한다. `REVIEW`·검증 제외 후보·개수 초과 항목의 별도 보존 구조는 후속 설계 대상이며 이번 표 확장만으로 완성되지 않는다.
