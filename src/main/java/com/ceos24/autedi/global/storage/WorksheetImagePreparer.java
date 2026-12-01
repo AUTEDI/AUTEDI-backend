@@ -111,11 +111,20 @@ public final class WorksheetImagePreparer {
             if (entry + 12 > length) throw new IllegalArgumentException("손상된 EXIF 항목입니다.");
             int p = (int) entry;
             if (Short.toUnsignedInt(tiff.getShort(p)) == 274) {
-                if (tiff.getShort(p + 2) != 3 || tiff.getInt(p + 4) != 1)
+                // 표준은 SHORT(3)이지만 삼성 스크린샷 등은 BYTE(1)·LONG(4)로 기록한다. 값이 하나인 정수 형식만 받는다.
+                int type = Short.toUnsignedInt(tiff.getShort(p + 2));
+                if (tiff.getInt(p + 4) != 1 || type != 1 && type != 3 && type != 4)
                     throw new IllegalArgumentException("지원하지 않는 EXIF 방향 형식입니다.");
-                int value = Short.toUnsignedInt(tiff.getShort(p + 8));
-                if (value < 1 || value > 8) throw new IllegalArgumentException("잘못된 EXIF 방향입니다.");
-                return value;
+                long value =
+                        switch (type) {
+                            case 1 -> Byte.toUnsignedInt(tiff.get(p + 8));
+                            case 3 -> Short.toUnsignedInt(tiff.getShort(p + 8));
+                            default -> Integer.toUnsignedLong(tiff.getInt(p + 8));
+                        };
+                // 0은 방향이 정해지지 않았다는 뜻이므로 회전하지 않는다. 그 밖의 범위 밖 값은 계속 거부한다.
+                if (value == 0) return 1;
+                if (value > 8) throw new IllegalArgumentException("잘못된 EXIF 방향입니다.");
+                return (int) value;
             }
         }
         return 1;

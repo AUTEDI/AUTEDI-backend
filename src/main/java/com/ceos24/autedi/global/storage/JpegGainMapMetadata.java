@@ -30,8 +30,10 @@ final class JpegGainMapMetadata {
 
     static boolean isSupported(ImageReader reader, int imageCount, byte[] bytes) throws IOException {
         if (imageCount != 2) return false;
-        IIOMetadata primary = reader.getImageMetadata(0);
-        if (segments(primary, 0xe2).stream().noneMatch(data -> startsWith(data, MPF_HEADER))) return false;
+        // 기본 이미지의 메타데이터도 ImageIO가 아니라 바이트에서 직접 읽는다. 갤럭시 Ultra HDR은 EXIF·XMP 뒤에 JFIF APP0가 와서
+        // ImageIO가 기본 이미지 메타데이터조차 읽지 못한다("JFIF APP0 must be first marker after SOI").
+        if (segments(bytes, 0, 0xe2).stream().noneMatch(data -> startsWith(data, MPF_HEADER))) return false;
+        List<byte[]> primaryXmp = segments(bytes, 0, 0xe1);
         List<Document> auxiliary;
         try {
             auxiliary = xmp(segments(reader.getImageMetadata(1), 0xe1));
@@ -43,7 +45,7 @@ final class JpegGainMapMetadata {
         for (Document metadata : auxiliary) {
             if (APPLE_GAIN_MAP.equals(property(metadata, APPLE_PIXELS, "AuxiliaryImageType"))) return true;
             if ("1.0".equals(property(metadata, ADOBE_GAIN_MAP, "Version")) && isSdrBase(metadata)) {
-                for (Document base : xmp(segments(primary, 0xe1))) {
+                for (Document base : xmp(primaryXmp)) {
                     if ("1.0".equals(property(base, ADOBE_GAIN_MAP, "Version")) && isSdrBase(base)) return true;
                 }
             }
@@ -60,7 +62,7 @@ final class JpegGainMapMetadata {
             int length = ((bytes[pos + 2] & 255) << 8) | (bytes[pos + 3] & 255);
             if (length < 2 || pos + 2L + length > bytes.length) break;
             if (marker == 0xe2 && length >= 8 && startsWith(bytes, MPF_HEADER, pos + 4)) {
-                return app1Segments(bytes, mpfSecondImageOffset(bytes, pos + 8, pos + 2 + length));
+                return segments(bytes, mpfSecondImageOffset(bytes, pos + 8, pos + 2 + length), 0xe1);
             }
             pos += 2 + length;
         }
@@ -91,9 +93,10 @@ final class JpegGainMapMetadata {
         throw new IllegalArgumentException("HDR 보조 이미지 정보를 찾을 수 없습니다.");
     }
 
-    private static List<byte[]> app1Segments(byte[] bytes, int start) {
-        if ((bytes[start] & 255) != 0xff || (bytes[start + 1] & 255) != 0xd8)
-            throw new IllegalArgumentException("HDR 보조 이미지가 JPEG가 아닙니다.");
+    /** start 위치의 JPEG에서 헤더(SOS 이전)에 있는 지정 마커의 세그먼트 본문(길이 필드 다음 바이트)을 바이트에서 직접 읽는다. */
+    private static List<byte[]> segments(byte[] bytes, int start, int wantedMarker) {
+        if (start < 0 || start + 2 > bytes.length || (bytes[start] & 255) != 0xff || (bytes[start + 1] & 255) != 0xd8)
+            throw new IllegalArgumentException("HDR 이미지가 JPEG가 아닙니다.");
         List<byte[]> result = new ArrayList<>();
         int pos = start + 2;
         while (pos + 4 <= bytes.length && (bytes[pos] & 255) == 0xff) {
@@ -101,7 +104,7 @@ final class JpegGainMapMetadata {
             if (marker == 0xda || marker == 0xd9) break;
             int length = ((bytes[pos + 2] & 255) << 8) | (bytes[pos + 3] & 255);
             if (length < 2 || pos + 2L + length > bytes.length) break;
-            if (marker == 0xe1) result.add(java.util.Arrays.copyOfRange(bytes, pos + 4, pos + 2 + length));
+            if (marker == wantedMarker) result.add(java.util.Arrays.copyOfRange(bytes, pos + 4, pos + 2 + length));
             pos += 2 + length;
         }
         return result;

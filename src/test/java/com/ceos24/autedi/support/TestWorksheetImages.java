@@ -32,17 +32,27 @@ public final class TestWorksheetImages {
     }
 
     public static byte[] withOrientation(boolean jpeg, int orientation, ByteOrder order) throws IOException {
+        return withOrientationEntry(jpeg, 3, orientation, order);
+    }
+
+    /**
+     * EXIF 방향 태그를 지정한 TIFF 타입(1 BYTE, 3 SHORT, 4 LONG, 그 밖의 값은 그대로)으로 기록한다. 삼성 스크린샷은 LONG 타입에 값 0을
+     * 쓴다.
+     */
+    public static byte[] withOrientationEntry(boolean jpeg, int tagType, int value, ByteOrder order)
+            throws IOException {
         byte[] source = encode(pattern(2, 3, !jpeg), jpeg ? "jpeg" : "png");
         ByteBuffer tiff = ByteBuffer.allocate(26).order(order);
         tiff.put((byte) (order == ByteOrder.LITTLE_ENDIAN ? 'I' : 'M'));
         tiff.put(tiff.get(0));
         tiff.putShort((short) 42).putInt(8).putShort((short) 1);
-        tiff.putShort((short) 274)
-                .putShort((short) 3)
-                .putInt(1)
-                .putShort((short) orientation)
-                .putShort((short) 0)
-                .putInt(0);
+        tiff.putShort((short) 274).putShort((short) tagType).putInt(1);
+        switch (tagType) {
+            case 1 -> tiff.put((byte) value).put(new byte[3]);
+            case 4 -> tiff.putInt(value);
+            default -> tiff.putShort((short) value).putShort((short) 0);
+        }
+        tiff.putInt(0);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         if (jpeg) {
             out.write(source, 0, 2);
@@ -97,9 +107,26 @@ public final class TestWorksheetImages {
         return jpegWithAuxiliary(adobeXmp, adobeXmp, true);
     }
 
+    /**
+     * 갤럭시 Ultra HDR 스크린샷처럼 기본 이미지에 "APP1(EXIF)·APP1(XMP) 다음에 JFIF APP0"가 오는 구조. ImageIO는 기본 이미지
+     * 메타데이터도 읽지 못해 예외를 던진다.
+     */
+    public static byte[] hdrJpegWithJfifAfterXmpInPrimary() throws IOException {
+        String adobeXmp =
+                xmp("xmlns:g='http://ns.adobe.com/hdr-gain-map/1.0/' g:Version='1.0' g:BaseRenditionIsHDR='False'", "");
+        return jpegWithAuxiliary(adobeXmp, adobeXmp, true, true);
+    }
+
     private static byte[] jpegWithAuxiliary(String primaryXmp, String auxiliaryXmp, boolean keepAuxiliaryJfif)
             throws IOException {
-        byte[] primary = withoutJfif(withOrientation(true, 6, ByteOrder.BIG_ENDIAN));
+        return jpegWithAuxiliary(primaryXmp, auxiliaryXmp, keepAuxiliaryJfif, false);
+    }
+
+    private static byte[] jpegWithAuxiliary(
+            String primaryXmp, String auxiliaryXmp, boolean keepAuxiliaryJfif, boolean keepPrimaryJfif)
+            throws IOException {
+        byte[] primaryExif = withOrientation(true, 6, ByteOrder.BIG_ENDIAN);
+        byte[] primary = keepPrimaryJfif ? primaryExif : withoutJfif(primaryExif);
         if (primaryXmp != null) primary = withXmp(primary, primaryXmp);
         byte[] auxiliaryJpeg = encode(pattern(1, 1, false), "jpeg");
         byte[] auxiliary = keepAuxiliaryJfif ? auxiliaryJpeg : withoutJfif(auxiliaryJpeg);

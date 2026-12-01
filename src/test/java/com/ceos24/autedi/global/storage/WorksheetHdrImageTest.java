@@ -51,6 +51,26 @@ class WorksheetHdrImageTest {
     }
 
     @Test
+    void acceptsGalaxyStyleHdrWhoseBaseImageHasJfifAfterExifAndXmp() throws Exception {
+        byte[] source = TestWorksheetImages.hdrJpegWithJfifAfterXmpInPrimary();
+        // 실제 갤럭시 스크린샷과 같은 구조다. ImageIO는 기본 이미지 메타데이터조차 읽지 못한다.
+        try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(source))) {
+            var reader = ImageIO.getImageReaders(input).next();
+            try {
+                reader.setInput(input, false, false);
+                assertEquals(2, reader.getNumImages(true));
+                assertThrows(javax.imageio.IIOException.class, () -> reader.getImageMetadata(0));
+            } finally {
+                reader.dispose();
+            }
+        }
+        PreparedImage result = preparer.prepare(source, FileType.JPEG);
+        assertEquals(3, result.width());
+        assertEquals(2, result.height());
+        assertEquals(6, result.orientation());
+    }
+
+    @Test
     void rejectsUnidentifiedPhotosAndExtraImagesInsteadOfGuessing() throws Exception {
         String depth = TestWorksheetImages.xmp(
                 "xmlns:p='http://ns.apple.com/pixeldatainfo/1.0/'",
