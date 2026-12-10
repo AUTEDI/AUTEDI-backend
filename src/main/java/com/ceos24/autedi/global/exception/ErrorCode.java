@@ -26,6 +26,10 @@ public enum ErrorCode implements BaseErrorCode {
     USER_INACTIVE(HttpStatus.FORBIDDEN, "AUTH_007", "비활성화된 계정입니다.", Level.WARN),
     USER_LOCKED(HttpStatus.FORBIDDEN, "AUTH_008", "잠금 처리된 계정입니다.", Level.WARN),
     ALREADY_REGISTERED_EMAIL(HttpStatus.CONFLICT, "AUTH_009", "이미 가입된 이메일입니다.", Level.INFO),
+    CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "AUTH_010", "현재 비밀번호가 일치하지 않습니다.", Level.INFO),
+    SAME_AS_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "AUTH_011", "새 비밀번호는 현재 비밀번호와 달라야 합니다.", Level.INFO),
+    USER_RESIGNED(HttpStatus.FORBIDDEN, "AUTH_012", "퇴사 처리된 계정입니다. 관리자에게 문의해 주세요.", Level.WARN),
+    ALREADY_RESIGNED(HttpStatus.CONFLICT, "AUTH_013", "이미 퇴사 처리된 계정입니다.", Level.INFO),
 
     // QR Login
     QR_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "QR_001", "유효하지 않은 QR입니다.", Level.INFO),
@@ -39,6 +43,17 @@ public enum ErrorCode implements BaseErrorCode {
     // Academy
     ACADEMY_NOT_FOUND(HttpStatus.NOT_FOUND, "ACADEMY_001", "존재하지 않는 학원입니다.", Level.WARN),
     ACADEMY_SUBSCRIPTION_INACTIVE(HttpStatus.FORBIDDEN, "ACADEMY_002", "학원 유료 구독이 활성 상태가 아닙니다.", Level.WARN),
+    ACADEMY_GRADE_NOT_FOUND(HttpStatus.NOT_FOUND, "ACADEMY_003", "학년을 찾을 수 없거나 접근 권한이 없습니다.", Level.WARN),
+    ACADEMY_GRADE_DISABLED(HttpStatus.CONFLICT, "ACADEMY_004", "현재 사용하지 않는 학년입니다.", Level.INFO),
+    ACADEMY_GRADE_DUPLICATE(HttpStatus.CONFLICT, "ACADEMY_005", "같은 이름의 학년이 있습니다.", Level.INFO),
+    ACADEMY_CLASS_NOT_FOUND(HttpStatus.NOT_FOUND, "ACADEMY_006", "반을 찾을 수 없거나 접근 권한이 없습니다.", Level.WARN),
+    ACADEMY_CLASS_DUPLICATE(HttpStatus.CONFLICT, "ACADEMY_007", "같은 이름의 반이 있습니다.", Level.INFO),
+    ACADEMY_CLASS_IN_USE(HttpStatus.CONFLICT, "ACADEMY_008", "학생이 배정된 반은 삭제할 수 없습니다.", Level.INFO),
+
+    // Student
+    STUDENT_NOT_FOUND(HttpStatus.NOT_FOUND, "STUDENT_001", "학생을 찾을 수 없거나 접근 권한이 없습니다.", Level.WARN),
+    STUDENT_DUPLICATE_CANDIDATES(HttpStatus.CONFLICT, "STUDENT_002", "같은 이름의 학생이 있습니다. 기존 학생을 확인해 주세요.", Level.INFO),
+    STUDENT_MEMO_NOT_FOUND(HttpStatus.NOT_FOUND, "STUDENT_003", "학생 메모를 찾을 수 없거나 접근 권한이 없습니다.", Level.WARN),
 
     // Invitation
     INVALID_INVITATION_TOKEN(HttpStatus.NOT_FOUND, "INVITATION_001", "유효하지 않은 초대 토큰입니다.", Level.WARN),
@@ -51,6 +66,10 @@ public enum ErrorCode implements BaseErrorCode {
             HttpStatus.PRECONDITION_FAILED, "COMMON_412", "데이터 버전이 변경되었습니다. 최신 데이터를 조회한 후 다시 시도해 주세요.", Level.INFO),
     WORKSHEET_NOT_FOUND(HttpStatus.NOT_FOUND, "WORKSHEET_001", "학습지를 찾을 수 없거나 접근 권한이 없습니다.", Level.WARN),
     INVALID_WORKSHEET_STATE(HttpStatus.CONFLICT, "WORKSHEET_002", "현재 학습지 상태에서는 요청한 작업을 수행할 수 없습니다.", Level.WARN),
+    WORKSHEET_COMPLETED(HttpStatus.CONFLICT, "WORKSHEET_003", "완료된 학습지는 수정할 수 없습니다.", Level.INFO),
+    SAVED_RESULT_NOT_FOUND(HttpStatus.NOT_FOUND, "WORKSHEET_006", "저장본이 없습니다.", Level.INFO),
+    SAVED_RESULT_CONFLICT(HttpStatus.CONFLICT, "WORKSHEET_004", "저장본의 원본 또는 AI 생성 작업이 현재 학습지와 다릅니다.", Level.WARN),
+    SAVED_RESULT_UNREADABLE(HttpStatus.INTERNAL_SERVER_ERROR, "WORKSHEET_005", "저장본을 읽거나 복원할 수 없습니다.", Level.ERROR),
     EMPTY_FILE(HttpStatus.BAD_REQUEST, "FILE_001", "업로드할 파일이 비어 있습니다.", Level.INFO),
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
@@ -74,6 +93,15 @@ public enum ErrorCode implements BaseErrorCode {
     GENERATION_REQUEST_CONFLICT(HttpStatus.CONFLICT, "GENERATION_007", "다른 생성·재시도 요청에 사용된 멱등키입니다.", Level.WARN),
     AI_CONTRACT_NOT_READY(
             HttpStatus.SERVICE_UNAVAILABLE, "GENERATION_008", "선택한 AI 계약의 서비스 생성 경로가 아직 연결되지 않았습니다.", Level.ERROR),
+
+    // Student insight (manual generation)
+    INSIGHT_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "INSIGHT_001", "AI 작업이 처리 중입니다. 잠시 후 다시 시도해 주세요.", Level.ERROR),
+    INSIGHT_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "INSIGHT_002", "인사이트 AI 연결 설정을 확인해 주세요.", Level.ERROR),
+    INSIGHT_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "INSIGHT_003", "인사이트 생성에 실패했습니다. 다시 시도해 주세요.", Level.ERROR),
+    INSIGHT_INVALID_RESPONSE(HttpStatus.BAD_GATEWAY, "INSIGHT_004", "인사이트 응답을 검증할 수 없습니다. 다시 시도해 주세요.", Level.ERROR),
+    INSIGHT_INPUT_CHANGED(HttpStatus.CONFLICT, "INSIGHT_005", "분석 대상이 변경되었습니다. 최신 자료로 다시 요청해 주세요.", Level.WARN),
+    INSIGHT_RESULT_UNREADABLE(HttpStatus.INTERNAL_SERVER_ERROR, "INSIGHT_006", "저장한 인사이트를 읽을 수 없습니다.", Level.ERROR),
+    INSIGHT_INPUT_TOO_LARGE(HttpStatus.UNPROCESSABLE_ENTITY, "INSIGHT_007", "분석 입력량이 허용 범위를 초과했습니다.", Level.WARN),
 
     // Correction
     CORRECTION_NOT_FOUND(HttpStatus.NOT_FOUND, "CORRECTION_001", "첨삭 항목을 찾을 수 없습니다.", Level.WARN),

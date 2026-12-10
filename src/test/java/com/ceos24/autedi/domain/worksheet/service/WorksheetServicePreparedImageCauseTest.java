@@ -6,9 +6,11 @@ import static org.mockito.Mockito.when;
 
 import com.ceos24.autedi.domain.auth.repository.QrSessionRepository;
 import com.ceos24.autedi.domain.generation.repository.WorksheetGenerationRepository;
+import com.ceos24.autedi.domain.student.repository.StudentRepository;
 import com.ceos24.autedi.domain.user.repository.UserRepository;
 import com.ceos24.autedi.domain.worksheet.entity.Worksheet;
 import com.ceos24.autedi.domain.worksheet.entity.WorksheetPage;
+import com.ceos24.autedi.domain.worksheet.policy.WorksheetAccessPolicy;
 import com.ceos24.autedi.domain.worksheet.repository.WorksheetPageRepository;
 import com.ceos24.autedi.domain.worksheet.repository.WorksheetRepository;
 import com.ceos24.autedi.domain.worksheet.repository.WorksheetSettingRepository;
@@ -32,10 +34,12 @@ class WorksheetServicePreparedImageCauseTest {
         FileStorageService fileStorageService = mock(FileStorageService.class);
         WorksheetService service = new WorksheetService(
                 worksheetRepository,
+                new WorksheetAccessPolicy(worksheetRepository),
                 pageRepository,
                 mock(WorksheetSettingRepository.class),
                 mock(WorksheetGenerationRepository.class),
                 mock(UserRepository.class),
+                mock(StudentRepository.class),
                 fileStorageService,
                 mock(QrSessionRepository.class),
                 mock(ApplicationEventPublisher.class));
