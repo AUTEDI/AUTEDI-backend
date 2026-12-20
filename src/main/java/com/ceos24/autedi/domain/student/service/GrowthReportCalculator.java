@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
 
 /** 가변 엔티티를 조회하지 않고 최종 저장된 공개 피드백만 카드 단위로 집계한다. */
 final class GrowthReportCalculator {
@@ -31,7 +33,66 @@ final class GrowthReportCalculator {
             List<GrowthTranscriptionRow> transcriptions,
             CorrectionArea selectedArea) {
         var metadata = review.worksheet();
-        var pageIds = metadata.pages().stream().map(p -> p.id()).collect(java.util.stream.Collectors.toSet());
+        var feedback = analyze(review, sourceGenerationId);
+        Integer wordCount = countTranscription(
+                review, sourceGenerationId, fileHash, feedback.pageIds(), transcriptions, GrowthWordCounter::count);
+        var words = new WordCount(
+                wordCount,
+                wordCount == null
+                        ? WordCountStatus.MISSING_TRANSCRIPTION
+                        : wordCount == 0 ? WordCountStatus.EMPTY_TRANSCRIPTION : WordCountStatus.AVAILABLE);
+        var buckets = feedback.buckets();
+        List<AreaPoint> areas = FeedbackTaxonomy.AREAS.stream()
+                .filter(area -> selectedArea == null || area == selectedArea)
+                .map(area -> buckets.get(area).point(area, feedback.pageIds().size(), words))
+                .toList();
+        int ai = buckets.values().stream().mapToInt(b -> b.aiErrors).sum();
+        int teacher = buckets.values().stream().mapToInt(b -> b.teacherErrors).sum();
+        List<IssueCount> kinds = FeedbackTaxonomy.ISSUE_KINDS.stream()
+                .map(kind -> new IssueCount(
+                        kind,
+                        buckets.values().stream()
+                                .mapToInt(b -> b.kinds.getOrDefault(kind, 0))
+                                .sum()))
+                .toList();
+        return new Point(
+                metadata.id(),
+                metadata.title(),
+                metadata.completedAt(),
+                AggregationStatus.AVAILABLE,
+                words.count,
+                words.status,
+                ai + teacher,
+                ai,
+                teacher,
+                buckets.values().stream().mapToInt(b -> b.suggestions).sum(),
+                feedback.general(),
+                feedback.supplement(),
+                buckets.values().stream().mapToInt(b -> b.unclassified).sum(),
+                kinds,
+                areas);
+    }
+
+    static MonthlySample monthlySample(
+            ReviewResponse review,
+            Long sourceGenerationId,
+            String fileHash,
+            List<GrowthTranscriptionRow> transcriptions) {
+        var feedback = analyze(review, sourceGenerationId);
+        Integer sentences = countTranscription(
+                review, sourceGenerationId, fileHash, feedback.pageIds(), transcriptions, GrowthSentenceCounter::count);
+        Map<CorrectionArea, Integer> errors = new EnumMap<>(CorrectionArea.class);
+        feedback.buckets().forEach((area, bucket) -> {
+            if (bucket.isFullyAnalyzed(feedback.pageIds().size())) {
+                errors.put(area, bucket.aiErrors + bucket.teacherErrors);
+            }
+        });
+        return new MonthlySample(sentences, errors);
+    }
+
+    private static WorksheetFeedback analyze(ReviewResponse review, Long sourceGenerationId) {
+        var metadata = review.worksheet();
+        var pageIds = metadata.pages().stream().map(p -> p.id()).collect(Collectors.toSet());
         if (pageIds.isEmpty()
                 || pageIds.contains(null)
                 || pageIds.size() != metadata.pages().size()) throw new IllegalArgumentException("저장본 페이지 정보 불일치");
@@ -86,36 +147,7 @@ final class GrowthReportCalculator {
                 }
             }
         }
-        WordCount words = words(review, sourceGenerationId, fileHash, pageIds, transcriptions);
-        List<AreaPoint> areas = FeedbackTaxonomy.AREAS.stream()
-                .filter(area -> selectedArea == null || area == selectedArea)
-                .map(area -> buckets.get(area).point(area, pageIds.size(), words))
-                .toList();
-        int ai = buckets.values().stream().mapToInt(b -> b.aiErrors).sum();
-        int teacher = buckets.values().stream().mapToInt(b -> b.teacherErrors).sum();
-        List<IssueCount> kinds = FeedbackTaxonomy.ISSUE_KINDS.stream()
-                .map(kind -> new IssueCount(
-                        kind,
-                        buckets.values().stream()
-                                .mapToInt(b -> b.kinds.getOrDefault(kind, 0))
-                                .sum()))
-                .toList();
-        return new Point(
-                metadata.id(),
-                metadata.title(),
-                metadata.completedAt(),
-                AggregationStatus.AVAILABLE,
-                words.count,
-                words.status,
-                ai + teacher,
-                ai,
-                teacher,
-                buckets.values().stream().mapToInt(b -> b.suggestions).sum(),
-                general,
-                supplement,
-                buckets.values().stream().mapToInt(b -> b.unclassified).sum(),
-                kinds,
-                areas);
+        return new WorksheetFeedback(pageIds, buckets, general, supplement);
     }
 
     static Point unreadable(Long worksheetId, String title, LocalDateTime completedAt) {
@@ -137,21 +169,21 @@ final class GrowthReportCalculator {
                 List.of());
     }
 
-    private static WordCount words(
+    private static Integer countTranscription(
             ReviewResponse review,
             Long generationId,
             String fileHash,
             Set<Long> pageIds,
-            List<GrowthTranscriptionRow> rows) {
+            List<GrowthTranscriptionRow> rows,
+            ToIntFunction<String> countText) {
         var references = review.aiResults();
-        if (generationId == null || references == null || references.size() != pageIds.size())
-            return WordCount.missing();
+        if (generationId == null || references == null || references.size() != pageIds.size()) return null;
         Set<Long> countedPages = new HashSet<>();
         int count = 0;
         for (var reference : references) {
             if (!Objects.equals(generationId, reference.generationId())
                     || !pageIds.contains(reference.pageId())
-                    || !countedPages.add(reference.pageId())) return WordCount.missing();
+                    || !countedPages.add(reference.pageId())) return null;
             var matching = rows.stream()
                     .filter(row -> Objects.equals(row.generationId(), generationId)
                             && Objects.equals(
@@ -160,18 +192,19 @@ final class GrowthReportCalculator {
                             && Objects.equals(row.transcriptionId(), reference.transcriptionId())
                             && Objects.equals(row.sourceFileHash(), fileHash))
                     .toList();
-            if (matching.size() != 1 || matching.getFirst().text() == null) return WordCount.missing();
+            if (matching.size() != 1 || matching.getFirst().text() == null) return null;
             count = Math.addExact(
-                    count, GrowthWordCounter.count(matching.getFirst().text()));
+                    count, countText.applyAsInt(matching.getFirst().text()));
         }
-        return new WordCount(count, count == 0 ? WordCountStatus.EMPTY_TRANSCRIPTION : WordCountStatus.AVAILABLE);
+        return count;
     }
 
-    private record WordCount(Integer count, WordCountStatus status) {
-        static WordCount missing() {
-            return new WordCount(null, WordCountStatus.MISSING_TRANSCRIPTION);
-        }
-    }
+    record MonthlySample(Integer sentenceCount, Map<CorrectionArea, Integer> errors) {}
+
+    private record WorksheetFeedback(
+            Set<Long> pageIds, Map<CorrectionArea, Bucket> buckets, int general, int supplement) {}
+
+    private record WordCount(Integer count, WordCountStatus status) {}
 
     private static final class Bucket {
         private final Set<Long> analyzedPages = new HashSet<>();
@@ -193,8 +226,12 @@ final class GrowthReportCalculator {
             if (examples.size() < 3) examples.add(value);
         }
 
+        boolean isFullyAnalyzed(int pageCount) {
+            return analyzedPages.size() == pageCount;
+        }
+
         AreaPoint point(CorrectionArea area, int pageCount, WordCount words) {
-            AnalysisStatus status = analyzedPages.size() == pageCount
+            AnalysisStatus status = isFullyAnalyzed(pageCount)
                     ? AnalysisStatus.ANALYZED
                     : !analyzedPages.isEmpty() || hasAiFeedback
                             ? AnalysisStatus.PARTIAL

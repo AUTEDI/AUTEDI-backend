@@ -672,11 +672,20 @@ PATCH 예시: 아래 요청은 학년을 바꾸고 반을 미배정으로 만들
 
 | 메서드 | 기능 | URL | param | 설명 |
 | --- | --- | --- | --- | --- |
-| GET | 학생 성장 그래프 조회 **구현(B8)** | `/students/{studentId}/growth-report` | Path: `studentId`; Query: `period`, `area` | 완료 저장본의 교사 확정 오류 피드백을 결과물별·영역별로 집계. `200`, `GrowthReportResponse` |
+| GET | 학생 성장 그래프 조회 **구현(B8)** | `/students/{studentId}/growth-report` | Path: `studentId`; Query: `months` 또는 `baseMonth`·`compareMonth`, 기존 조회는 `period`·`area` | 완료 저장본의 교사 확정 오류 피드백을 결과물별 또는 월별로 집계. `200`, `GrowthReportResponse` 또는 `MonthlyGrowthReportResponse` |
 | GET | 학생 AI 인사이트 조회 **구현** | `/students/{studentId}/insights` | Path: `studentId`; Body·Query 없음 | LLM 호출 없이 최신 성공 결과·자료 부족·갱신 필요 여부 조회. `200`, `StudentInsightResponse` |
 | POST | 학생 AI 인사이트 수동 생성·업데이트 **구현** | `/students/{studentId}/insights/generations` | Path: `studentId`; Body 없음 | 버튼 요청으로 동기 생성. 동일 입력은 재사용. 실행 한도 부족 시 즉시 503. `200`, `StudentInsightResponse` |
 
-**조회 조건**
+**월별 조회와 두 달 비교**
+
+- `months=3` 또는 `months=6`은 이번 달을 포함한 최근 달력 월을 시간순으로 반환한다. `months=2`는 지난달과 이번 달의 기본 비교다.
+- `baseMonth=2026-09&compareMonth=2026-11`은 선택한 두 달을 기준 월, 비교 대상 월 순으로 반환한다. 형식 오류, 한 달 누락, 같은 달, 미래 달, `months`와 비교 월 혼용, 월별 조회와 `period`·`area` 혼용은 `400 / COMMON_001`이다. 월별 파라미터가 없으면 기존 첨삭 건별 조회를 사용한다.
+- `result.months[]`에는 `month`, 집계 시작일 `from`, 종료일 `to`, `isPartialMonth`, `completedWorksheetCount`, 네 영역의 `areas[]`가 들어간다. 기간은 서울 시간의 최종 저장 시각 `completedAt`으로 정한다. 과거 월은 월 전체, 이번 달은 오늘까지 집계한다. 빈 달도 포함한다. `asOf`는 서울 시간의 응답 집계 기준 시각이다.
+- `areas[]`에는 `area`, `errorCount`, `sentenceCount`, `sampleWorksheetCount`, `errorsPer100Sentences`가 들어간다. 완료 저장본에서 영역 전체가 분석되고 원문 전사문이 온전히 연결된 학습지만 그 영역 계산에 사용한다. 기존 교사 확정 오류 기준으로 오류 수를 세고, 페이지별 원문 전사문을 영어 문장 경계로 나눈 뒤 문자나 숫자가 있는 조각만 문장으로 센다. 문장 수 0인 저장본은 오류 수와 문장 수 합산에서 제외하고 유효성 경고를 기록한다.
+- 월별 수치는 `영역 오류 수 합계 ÷ 분석 문장 수 합계 × 100`을 소수 둘째 자리까지 반올림한다. 해당 영역에 표본이 없으면 `errorCount`와 `errorsPer100Sentences`는 `null`이다. 오류 0건에 문장이 있으면 수치는 `0`이다. `completedWorksheetCount`는 전체 완료본, `sampleWorksheetCount`는 해당 영역의 계산에 쓰인 완료본 수다.
+- 두 달 비교에는 `baseMonth`, `compareMonth`, 영역별 `comparison[]`을 제공한다. 각 비교 값은 `area`, `baseRate`, `compareRate`, `changePercent`, `status`로 구성한다. 증감률은 반올림 전 오류율로 `(비교 값 − 기준 값) ÷ 기준 값 × 100`을 계산한 뒤 소수 둘째 자리까지 반올림한다. 한쪽이라도 데이터가 없으면 `NO_DATA`, 기준값이 0이면 `ZERO_BASE`이며 두 경우 `changePercent=null`이다. 계산할 수 있으면 `AVAILABLE`이다. 3·6개월 조회에는 비교 기준 월이 `null`이고 비교 배열이 비어 있다.
+
+**기존 첨삭 건별 조회 조건**
 
 - 같은 기관 원장·선생님이 완료 결과물을 조회한다. 다른 기관·없는 학생은 동일한 `404 / STUDENT_001`이다. 미인증 `401`, 역할 거부 `403`, 잘못된 쿼리는 `400 / COMMON_001`이다.
 - `period`: 정확히 `1M / 3M / 6M / ALL`, 기본 `3M`. KST 오늘에서 해당 개월 수를 뺀 날짜 00:00 이상, 내일 00:00 미만이다. `ALL`은 과거 시작일 제한이 없다.

@@ -29,6 +29,7 @@ import com.ceos24.autedi.global.security.JwtTokenProvider;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -572,6 +573,116 @@ class StudentGrowthReportApiTest {
     @Test
     void invalidAreaIs400() throws Exception {
         call(get(reportPath()).param("area", "unknown"), owner).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void comparesOnlySelectedMonthsUsingSentenceTotalsAndUnroundedRates() throws Exception {
+        var current = YearMonth.now(ZoneId.of("Asia/Seoul"));
+        var base = current.minusMonths(4);
+        var target = current.minusMonths(1);
+        addMonthlyWorksheet(base.atDay(1), "I run. I swim. I read.", true);
+        prepareWorksheet();
+        addMonthlyWorksheet(base.atEndOfMonth(), "I walk.", true);
+        prepareWorksheet();
+        addMonthlyWorksheet(base.atDay(2), "!!!", true);
+        prepareWorksheet();
+        addMonthlyWorksheet(base.plusMonths(1).atDay(1), "I stay home.", true);
+        prepareWorksheet();
+        addMonthlyWorksheet(target.atDay(1), "I run. I swim. I read.", true);
+
+        var request = get(reportPath()).param("baseMonth", base.toString()).param("compareMonth", target.toString());
+        var response = data(call(request, peer).andExpect(status().isOk()));
+        assertThat(response.path("months").valueStream().map(month -> month.path("month")
+                        .asText()))
+                .containsExactly(base.toString(), target.toString());
+        assertThat(response.at("/months/0/completedWorksheetCount").asInt()).isEqualTo(3);
+        assertThat(response.at("/months/0/areas/0/sentenceCount").asInt()).isEqualTo(4);
+        assertThat(response.at("/months/0/areas/0/errorCount").asInt()).isEqualTo(2);
+        assertThat(response.at("/months/0/areas/0/sampleWorksheetCount").asInt())
+                .isEqualTo(2);
+        assertThat(response.at("/months/0/areas/0/errorsPer100Sentences").decimalValue())
+                .isEqualByComparingTo("50.00");
+        assertThat(response.at("/comparison/0/compareRate").decimalValue()).isEqualByComparingTo("33.33");
+        assertThat(response.at("/comparison/0/changePercent").decimalValue()).isEqualByComparingTo("-33.33");
+        assertThat(response.at("/comparison/0/status").asText()).isEqualTo("AVAILABLE");
+        assertThat(response.at("/comparison/1/status").asText()).isEqualTo("ZERO_BASE");
+        assertThat(response.at("/comparison/1/changePercent").isNull()).isTrue();
+        assertThat(response.at("/comparison/2/status").asText()).isEqualTo("NO_DATA");
+        assertThat(response.at("/comparison/2/changePercent").isNull()).isTrue();
+
+        var reverse = data(call(
+                        get(reportPath()).param("baseMonth", target.toString()).param("compareMonth", base.toString()),
+                        owner)
+                .andExpect(status().isOk()));
+        assertThat(reverse.path("baseMonth").asText()).isEqualTo(target.toString());
+        assertThat(reverse.at("/comparison/0/changePercent").decimalValue()).isEqualByComparingTo("50.00");
+        call(get(reportPath()).param("months", "3"), foreign).andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 3, 6})
+    void returnsCalendarMonthsIncludingGapsAndTheCurrentMonthToDate(int months) throws Exception {
+        var today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        var current = YearMonth.from(today);
+        var first = current.minusMonths(months - 1L);
+        addMonthlyWorksheet(first.atDay(1).minusDays(1), "I walk.", true);
+        prepareWorksheet();
+        addMonthlyWorksheet(today, "I am\nstill writing. I finish.", false);
+        prepareWorksheet();
+        addMonthlyWorksheet(today.plusDays(1), "I walk.", true);
+
+        var response = data(call(get(reportPath()).param("months", Integer.toString(months)), owner)
+                .andExpect(status().isOk()));
+        assertThat(response.path("months").size()).isEqualTo(months);
+        assertThat(response.at("/months/0/month").asText()).isEqualTo(first.toString());
+        assertThat(response.at("/months/0/from").asText())
+                .isEqualTo(first.atDay(1).toString());
+        assertThat(response.at("/months/0/to").asText())
+                .isEqualTo(first.atEndOfMonth().toString());
+        assertThat(response.at("/months/0/isPartialMonth").asBoolean()).isFalse();
+        assertThat(response.at("/months/0/completedWorksheetCount").asInt()).isZero();
+        assertThat(response.at("/months/0/areas/0/errorsPer100Sentences").isNull())
+                .isTrue();
+        var last = response.path("months").get(months - 1);
+        assertThat(last.path("month").asText()).isEqualTo(current.toString());
+        assertThat(last.path("to").asText()).isEqualTo(today.toString());
+        assertThat(last.path("isPartialMonth").asBoolean()).isTrue();
+        assertThat(last.path("completedWorksheetCount").asInt()).isEqualTo(1);
+        assertThat(last.at("/areas/0/sentenceCount").asInt()).isEqualTo(2);
+        assertThat(last.at("/areas/0/errorsPer100Sentences").decimalValue()).isEqualByComparingTo("0");
+        assertThat(last.at("/areas/2/errorsPer100Sentences").isNull()).isTrue();
+        assertThat(response.path("comparison").size()).isEqualTo(months == 2 ? 4 : 0);
+    }
+
+    @Test
+    void validatesMonthlyQueryCombinations() throws Exception {
+        var today = YearMonth.now(ZoneId.of("Asia/Seoul"));
+        var current = today.toString();
+        var last = today.minusMonths(1).toString();
+        var invalidRequests = List.of(
+                get(reportPath()).param("months", "1"),
+                get(reportPath()).param("months", ""),
+                get(reportPath()).param("baseMonth", last),
+                get(reportPath()).param("compareMonth", current),
+                get(reportPath()).param("baseMonth", current).param("compareMonth", current),
+                get(reportPath()).param("baseMonth", "2026-13").param("compareMonth", current),
+                get(reportPath())
+                        .param("baseMonth", last)
+                        .param("compareMonth", today.plusMonths(1).toString()),
+                get(reportPath()).param("months", "3").param("baseMonth", last).param("compareMonth", current),
+                get(reportPath()).param("months", "3").param("period", "3M"),
+                get(reportPath()).param("months", "6").param("area", "GRAMMAR_SPELLING"));
+        for (var request : invalidRequests) {
+            call(request, owner)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("COMMON_001"));
+        }
+    }
+
+    private void addMonthlyWorksheet(LocalDate date, String text, boolean hasError) {
+        if (hasError) card(FeedbackType.CORRECTION, CorrectionArea.GRAMMAR_SPELLING, List.of(AiIssueKind.GRAMMAR));
+        freeze(date.atStartOfDay());
+        jdbc.update("update worksheet_transcriptions set transcription_text=? where id=?", text, transcription.getId());
     }
 
     @Test

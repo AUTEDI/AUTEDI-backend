@@ -1,7 +1,6 @@
 package com.ceos24.autedi.domain.student.controller;
 
 import com.ceos24.autedi.domain.student.dto.request.GrowthReportRequest;
-import com.ceos24.autedi.domain.student.dto.response.GrowthReportResponse;
 import com.ceos24.autedi.domain.student.service.StudentGrowthService;
 import com.ceos24.autedi.global.response.ApiResponse;
 import com.ceos24.autedi.global.security.CustomUserPrincipal;
@@ -30,11 +29,16 @@ public class StudentGrowthController {
     @GetMapping
     @Operation(
             summary = "학생 성장 그래프 조회",
-            description = "같은 기관의 최종 저장본에서 교사 확정 오류 피드백을 집계합니다. 기간은 KST 오늘 기준이며, 분석하지 않은 영역과 정규화 불가 값은 0으로 대체하지 않습니다.")
-    public ResponseEntity<ApiResponse<GrowthReportResponse>> getReport(
+            description = "months=2/3/6 또는 baseMonth와 compareMonth를 보내면 100문장당 월별 집계를 조회합니다. "
+                    + "두 달의 비교에는 영역별 증감률을 포함합니다. 기존 period와 area는 첨삭 건별 조회에 사용합니다.")
+    public ResponseEntity<ApiResponse<?>> getReport(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserPrincipal principal,
             @PathVariable Long studentId,
             @Valid @ModelAttribute GrowthReportRequest request) {
+        if (request.monthly()) {
+            return ResponseEntity.ok(
+                    ApiResponse.onSuccess(service.getMonthlyReport(principal.academyId(), studentId, request)));
+        }
         return ResponseEntity.ok(ApiResponse.onSuccess(service.getReport(principal.academyId(), studentId, request)));
     }
 }
