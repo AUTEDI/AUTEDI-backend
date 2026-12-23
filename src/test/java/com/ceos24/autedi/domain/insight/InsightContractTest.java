@@ -3,12 +3,16 @@ package com.ceos24.autedi.domain.insight;
 import static org.assertj.core.api.Assertions.*;
 
 import com.ceos24.autedi.domain.correction.entity.FeedbackType;
+import com.ceos24.autedi.domain.insight.dto.InsightDocument;
+import com.ceos24.autedi.domain.insight.dto.InsightDocument.CoachingPoint;
 import com.ceos24.autedi.domain.insight.dto.InsightDocument.Evidence;
+import com.ceos24.autedi.domain.insight.dto.InsightDocument.Item;
 import com.ceos24.autedi.domain.insight.service.InsightContract;
 import com.ceos24.autedi.domain.worksheet.entity.CorrectionArea;
 import com.ceos24.autedi.global.exception.CustomException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -16,7 +20,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 class InsightContractTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String COACHING = "주어에 맞는 동사 사용: 주어가 한 명인지 확인한 뒤 알맞은 동사 형태를 쓰도록 지도하세요.";
+    private static final String COACHING = "문법: 주어가 한 명인지 확인한 뒤 알맞은 동사 형태를 쓰도록 지도하세요.";
+    private static final String PAST = "과거형 동사: 지난 일을 쓸 때는 과거형을 쓰도록 지도하세요.";
+    private static final String SENTENCE = "문장 구분: 한 생각이 끝나면 마침표를 찍도록 지도하세요.";
 
     private final List<Evidence> evidence = List.of(
             e("a", 1, FeedbackType.CORRECTION),
@@ -32,6 +38,78 @@ class InsightContractTest {
         assertThat(result.insights()).hasSize(1);
         assertThat(result.coachingPoints()).hasSize(1);
         assertThat(result.evidence()).containsExactly(evidence.get(0), evidence.get(1));
+    }
+
+    @Test
+    void repeatedErrorsTakePriorityAndKeepTheirRelativeOrder() {
+        String items = String.join(
+                ",",
+                item("IMPROVEMENT", "[\"same\"]").replace("문법", "문장 구분"),
+                item("ERROR_PATTERN", "[\"a\",\"b\"]").replace("문법", "주어와 동사"),
+                item("ERROR_PATTERN", "[\"same\",\"b\"]").replace("문법", "과거형 동사"));
+        String subject = COACHING.replace("문법", "주어와 동사");
+        String points = String.join(",", point(PAST, "[\"same\",\"b\"]"), point(subject, "[\"b\",\"a\"]"));
+        var result = InsightContract.parse(document(items, points), evidence);
+        assertThat(result.insights()).extracting(Item::title).containsExactly("주어와 동사", "과거형 동사", "문장 구분");
+        assertThat(result.coachingPoints()).extracting(CoachingPoint::content).containsExactly(subject, PAST);
+        assertThat(result.coachingPoints().getFirst().evidenceIds()).containsExactly("a", "b");
+    }
+
+    @Test
+    void onePatternIsFollowedByTheFirstIndividualObservation() {
+        String items = String.join(
+                ",",
+                item("IMPROVEMENT", "[\"same\"]").replace("문법", "문장 구분"),
+                item("IMPROVEMENT", "[\"b\"]").replace("문법", "과거형 동사"),
+                item("ERROR_PATTERN", "[\"a\",\"b\"]"));
+        String points = String.join(",", point(SENTENCE, "[\"same\"]"), point(COACHING, "[\"a\",\"b\"]"));
+        var result = InsightContract.parse(document(items, points), evidence);
+        assertThat(result.coachingPoints()).extracting(CoachingPoint::content).containsExactly(COACHING, SENTENCE);
+    }
+
+    @Test
+    void usesTheFirstTwoObservationsWhenThereAreNoPatterns() {
+        String items = String.join(
+                ",",
+                item("IMPROVEMENT", "[\"b\"]").replace("문법", "과거형 동사"),
+                item("IMPROVEMENT", "[\"same\"]").replace("문법", "문장 구분"),
+                item("IMPROVEMENT", "[\"a\"]"));
+        String points = String.join(",", point(SENTENCE, "[\"same\"]"), point(PAST, "[\"b\"]"));
+        var result = InsightContract.parse(document(items, points), evidence);
+        assertThat(result.coachingPoints()).extracting(CoachingPoint::content).containsExactly(PAST, SENTENCE);
+    }
+
+    @Test
+    void rejectsMissingPriorityGoalUnselectedGoalAndMismatchedEvidence() {
+        String items = String.join(
+                ",",
+                item("IMPROVEMENT", "[\"same\"]").replace("문법", "문장 구분"),
+                item("ERROR_PATTERN", "[\"a\",\"b\"]"),
+                item("ERROR_PATTERN", "[\"same\",\"b\"]").replace("문법", "과거형 동사"));
+        String first = point(COACHING, "[\"a\",\"b\"]");
+        for (String points : List.of(
+                first,
+                first + "," + point(SENTENCE, "[\"same\"]"),
+                first + "," + point(PAST.replace("과거형 동사", "새로운 목표"), "[\"same\",\"b\"]"),
+                first + "," + point(PAST, "[\"a\",\"b\"]"),
+                first + "," + point(PAST, "[\"b\"]"),
+                first + "," + first)) {
+            assertThatThrownBy(() -> InsightContract.parse(document(items, points), evidence))
+                    .isInstanceOf(CustomException.class);
+        }
+    }
+
+    @Test
+    void cachedInsightsAlsoPutRepeatedErrorsFirstAndKeepBothRemainingObservations() {
+        String items = String.join(
+                ",",
+                item("IMPROVEMENT", "[\"same\"]").replace("문법", "문장 구분"),
+                item("ERROR_PATTERN", "[\"a\",\"b\"]").replace("문법", "주어와 동사"),
+                item("IMPROVEMENT", "[\"b\"]").replace("문법", "과거형 동사"));
+        var cached =
+                Map.of("insights", JSON.readTree("[" + items + "]"), "coachingPoints", List.of(), "evidence", evidence);
+        var result = JSON.convertValue(cached, InsightDocument.class);
+        assertThat(result.insights()).extracting(Item::title).containsExactly("주어와 동사", "문장 구분", "과거형 동사");
     }
 
     @Test
@@ -128,7 +206,7 @@ class InsightContractTest {
     }
 
     private String body(String kind, String ids) {
-        return document(item(kind, ids), point(COACHING, "[\"a\"]"));
+        return document(item(kind, ids), point(COACHING, ids));
     }
 
     private String document(String items, String points) {

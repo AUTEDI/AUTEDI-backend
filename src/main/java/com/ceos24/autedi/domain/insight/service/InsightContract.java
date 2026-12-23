@@ -6,6 +6,7 @@ import com.ceos24.autedi.domain.insight.dto.InsightDocument;
 import com.ceos24.autedi.domain.insight.dto.InsightDocument.*;
 import com.ceos24.autedi.global.exception.CustomException;
 import com.ceos24.autedi.global.exception.ErrorCode;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +18,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class InsightContract {
-    public static final String PROMPT_VERSION = "AUTEDI-INSIGHT-PROMPT-v2";
+    public static final String PROMPT_VERSION = "AUTEDI-INSIGHT-PROMPT-v4";
     public static final String POLICY_VERSION = "COMPLETED-3M-10-v1";
     public static final String INSTRUCTIONS =
             """
@@ -36,7 +37,10 @@ public final class InsightContract {
             - 각 목록에서 유사한 문제는 합치고 중복된 제목은 쓰지 마세요. 개수를 채우려고 문제를 추가하지 마세요.
 
             AI 인사이트 (insights)
-            - 핵심 보완점 2~3개를 우선하되 한 가지만 확인되면 1개만 쓰세요. area는 근거가 된 AI 오류 수정의 대표 영역입니다.
+            - 유사한 문제를 합친 뒤 전체 활동지에서 ERROR_PATTERN을 먼저 찾아 중요도순으로 최대 3개 선정하세요.
+            - ERROR_PATTERN이 3개 이상이면 상위 3개만 쓰세요. 3개 미만이면 남은 자리에만 IMPROVEMENT를
+              중요도순으로 추가하세요. 반복 오류가 없으면 IMPROVEMENT만 최대 3개까지 쓸 수 있습니다.
+            - 확인된 문제가 한 가지면 1개만 쓰세요. area는 근거가 된 AI 오류 수정의 대표 영역입니다.
             - title은 '과거형 동사 사용', '문장 구분'처럼 구체적인 학습 영역을 짧게 쓰세요(60자 이내).
             - description은 원문에서 문제가 어떻게 나타났는지 객관적이고 중립적인 한 문장으로 쓰세요(300자 이내).
               피드백 이력을 나열하거나 지도 방법, 연습 활동, 개선 방향을 넣지 마세요.
@@ -46,8 +50,12 @@ public final class InsightContract {
               예: 과거형 동사 사용 / 과거의 경험을 설명하는 문장에서 현재형 동사를 사용한 부분이 발견됩니다.
 
             다음 수업 추천 포인트 (coachingPoints)
-            - 확인된 문제 중 우선순위가 높은 학습 목표 1~2개를 고르고, 포인트 하나에 목표 하나만 담으세요.
-            - content는 '짧은 학습 목표: ~하도록 지도하세요.' 형식으로 한 줄에 쓰세요(전체 300자 이내).
+            - 위에서 선정한 insights 중 우선순위가 높은 첫 두 항목에 대해서만 순서대로 하나씩 작성하세요.
+              인사이트가 하나면 추천도 하나입니다. 선정되지 않은 문제를 추가하지 마세요.
+            - ERROR_PATTERN이 2개 이상이면 상위 2개, 1개이면 그 항목과 첫 IMPROVEMENT(있을 때만),
+              없으면 IMPROVEMENT 중 상위 2개까지 추천하세요.
+            - 각 추천은 해당 인사이트의 title과 evidenceIds를 그대로 사용하고 그 약점 하나만 지도하세요.
+            - content는 '인사이트 제목: ~하도록 지도하세요.' 형식으로 한 줄에 쓰세요(전체 300자 이내).
               제목 뒤에 콜론(:)과 공백을 넣고, 지도 방법을 한 문장으로 쓰세요.
             - 현재 글을 고치거나 다시 쓰라는 지시를 피하고 다음 글을 쓸 때 학생이 할 수 있는 구체적인 행동을 제시하세요.
               예: 과거형 동사 사용: 지난 일을 쓸 때는 사건을 나타내는 동사를 과거형으로 쓰도록 지도하세요.
@@ -68,10 +76,11 @@ public final class InsightContract {
             if (raw == null || raw.length() > 16000) throw new IllegalArgumentException();
             var result = JSON.readValue(raw, AiResult.class);
             if (result.insights() == null
+                    || result.insights().isEmpty()
                     || result.insights().size() > 3
                     || result.coachingPoints() == null
-                    || result.coachingPoints().isEmpty()
-                    || result.coachingPoints().size() > 2) throw new IllegalArgumentException();
+                    || result.coachingPoints().size()
+                            != Math.min(2, result.insights().size())) throw new IllegalArgumentException();
             Map<String, Evidence> allowed =
                     evidence.stream().collect(Collectors.toMap(Evidence::id, Function.identity()));
             var titles = new HashSet<String>();
@@ -90,22 +99,36 @@ public final class InsightContract {
                 Kind expected = worksheets >= 2 ? Kind.ERROR_PATTERN : Kind.IMPROVEMENT;
                 if (item.kind() != expected) throw new IllegalArgumentException();
             }
-            var goals = new HashSet<String>();
-            for (var point : result.coachingPoints()) {
-                if (point == null || !text(point.content(), 300)) throw new IllegalArgumentException();
-                if (!goals.add(coachingGoal(point.content()))) throw new IllegalArgumentException();
-                primaryReferences(point.evidenceIds(), allowed);
-            }
             var used = new HashSet<String>();
             result.insights().forEach(item -> used.addAll(item.evidenceIds()));
-            result.coachingPoints().forEach(point -> used.addAll(point.evidenceIds()));
             return new InsightDocument(
-                    List.copyOf(result.insights()),
-                    List.copyOf(result.coachingPoints()),
+                    result.insights(),
+                    orderedCoaching(result),
                     evidence.stream().filter(e -> used.contains(e.id())).toList());
         } catch (RuntimeException e) {
             throw new CustomException(ErrorCode.INSIGHT_INVALID_RESPONSE);
         }
+    }
+
+    private static List<CoachingPoint> orderedCoaching(AiResult result) {
+        var byTitle = new HashMap<String, CoachingPoint>();
+        for (var point : result.coachingPoints()) {
+            if (point == null || !text(point.content(), 300)) throw new IllegalArgumentException();
+            if (byTitle.put(coachingGoal(point.content()), point) != null) throw new IllegalArgumentException();
+        }
+        return result.insights().stream()
+                .sorted(InsightDocument.PRIORITY)
+                .limit(2)
+                .map(item -> {
+                    var point = byTitle.get(item.title().strip());
+                    if (point == null
+                            || point.evidenceIds() == null
+                            || point.evidenceIds().size() != item.evidenceIds().size()
+                            || !point.evidenceIds().containsAll(item.evidenceIds()))
+                        throw new IllegalArgumentException();
+                    return new CoachingPoint(point.content(), item.evidenceIds());
+                })
+                .toList();
     }
 
     private static String coachingGoal(String content) {

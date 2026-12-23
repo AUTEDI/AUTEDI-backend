@@ -188,7 +188,7 @@ class StudentInsightApiTest {
                         "content",
                         "explanation");
         assertThat(insights.findById(student.getId()).orElseThrow().getPromptVersion())
-                .isEqualTo("AUTEDI-INSIGHT-PROMPT-v2");
+                .isEqualTo("AUTEDI-INSIGHT-PROMPT-v4");
         assertThat(first.path("isStale").asBoolean()).isFalse();
         assertThat(first.path("usedResultCount").asInt()).isEqualTo(3);
         assertThat(first.path("evidence").size()).isEqualTo(2);
