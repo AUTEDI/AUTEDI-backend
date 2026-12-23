@@ -26,5 +26,12 @@ public record InsightDocument(List<Item> insights, List<CoachingPoint> coachingP
             LocalDateTime completedAt,
             String originalText,
             String content,
-            String explanation) {}
+            String explanation) {
+        public boolean hasAiCorrectionWithOriginal() {
+            return "AI".equals(source)
+                    && feedbackType == FeedbackType.CORRECTION
+                    && originalText != null
+                    && !originalText.isBlank();
+        }
+    }
 }

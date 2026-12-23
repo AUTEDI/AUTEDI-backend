@@ -168,7 +168,27 @@ class StudentInsightApiTest {
         var first = result(generate(owner).andExpect(status().isOk()));
         assertThat(first.path("status").asText()).isEqualTo("READY");
         assertThat(first.path("insights").size()).isEqualTo(1);
-        assertThat(first.path("coachingPoints").size()).isEqualTo(2);
+        assertThat(first.path("coachingPoints").size()).isEqualTo(1);
+        assertThat(first.at("/coachingPoints/0/content").asText())
+                .startsWith("주어에 맞는 동사 사용: ")
+                .endsWith("도록 지도하세요.");
+        assertThat(first.at("/coachingPoints/0").propertyNames()).containsExactlyInAnyOrder("content", "evidenceIds");
+        assertThat(first.at("/insights/0").propertyNames())
+                .containsExactlyInAnyOrder("title", "description", "area", "kind", "evidenceIds");
+        assertThat(first.at("/evidence/0").propertyNames())
+                .containsExactlyInAnyOrder(
+                        "id",
+                        "worksheetId",
+                        "feedbackId",
+                        "source",
+                        "feedbackType",
+                        "area",
+                        "completedAt",
+                        "originalText",
+                        "content",
+                        "explanation");
+        assertThat(insights.findById(student.getId()).orElseThrow().getPromptVersion())
+                .isEqualTo("AUTEDI-INSIGHT-PROMPT-v2");
         assertThat(first.path("isStale").asBoolean()).isFalse();
         assertThat(first.path("usedResultCount").asInt()).isEqualTo(3);
         assertThat(first.path("evidence").size()).isEqualTo(2);
@@ -314,6 +334,30 @@ class StudentInsightApiTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void suggestionsAndTeacherCorrectionsAloneDoNotTriggerGeneration() throws Exception {
+        tx.executeWithoutResult(s -> {
+            for (Long id : worksheetIds) {
+                var saved = snapshots.findById(id).orElseThrow();
+                var snapshot = saved.getSnapshot();
+                var review = (Map<String, Object>) snapshot.get("review");
+                var cards = (List<Map<String, Object>>) review.get("corrections");
+                cards.getFirst().put("feedbackType", "SUGGESTION");
+                saved.replace(saved.getSourceGeneration(), saved.getSavedBy(), saved.getSavedAt(), snapshot);
+            }
+            snapshots.flush();
+        });
+        generate(owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.status").value("NO_FEEDBACK"))
+                .andExpect(jsonPath("$.result.usedResultCount").value(3))
+                .andExpect(jsonPath("$.result.insights").isEmpty())
+                .andExpect(jsonPath("$.result.coachingPoints").isEmpty())
+                .andExpect(jsonPath("$.result.evidence").isEmpty());
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void corruptedSnapshotIsExcludedAndDoesNotSatisfyMinimum() throws Exception {
         jdbc.update(
                 "update worksheet_saved_results set schema_version=999 where worksheet_id=?", worksheetIds.getFirst());
@@ -359,7 +403,8 @@ class StudentInsightApiTest {
 
     @Test
     void invalidEvidenceAndUnjustifiedRepeatedPatternAreRejected() throws Exception {
-        doReturn("{\"insights\":[],\"coachingPoints\":[{\"content\":\"지도\",\"evidenceIds\":[\"invented\"]}]}")
+        doReturn(
+                        "{\"insights\":[],\"coachingPoints\":[{\"content\":\"문장 구분: 마침표를 찍도록 지도하세요.\",\"evidenceIds\":[\"invented\"]}]}")
                 .when(client)
                 .generate(anyString());
         generate(owner)
@@ -465,9 +510,9 @@ class StudentInsightApiTest {
                 "insights",
                 List.of(Map.of(
                         "title",
-                        "동사 형태 확인",
+                        "주어에 맞는 동사 사용",
                         "description",
-                        "여러 결과물에서 주어에 맞는 동사 형태 피드백이 반복됩니다.",
+                        "현재의 습관을 설명할 때 주어가 he인 문장에서 goes 대신 go를 쓰는 경향이 있습니다.",
                         "area",
                         "GRAMMAR_SPELLING",
                         "kind",
@@ -475,9 +520,11 @@ class StudentInsightApiTest {
                         "evidenceIds",
                         List.of(one, two))),
                 "coachingPoints",
-                List.of(
-                        Map.of("content", "주어를 바꾸며 동사를 비교해 보세요.", "evidenceIds", List.of(one)),
-                        Map.of("content", "수정한 문장을 다시 써 보세요.", "evidenceIds", List.of(two)))));
+                List.of(Map.of(
+                        "content",
+                        "주어에 맞는 동사 사용: 평소 하는 일을 쓸 때 주어가 he이면 go 대신 goes를 쓰도록 지도하세요.",
+                        "evidenceIds",
+                        List.of(one, two)))));
     }
 
     private User user(Academy a, Role role) {

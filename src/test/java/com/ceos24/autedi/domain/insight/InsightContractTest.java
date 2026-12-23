@@ -12,13 +12,19 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
 
 class InsightContractTest {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final String COACHING = "주어에 맞는 동사 사용: 주어가 한 명인지 확인한 뒤 알맞은 동사 형태를 쓰도록 지도하세요.";
+
     private final List<Evidence> evidence = List.of(
             e("a", 1, FeedbackType.CORRECTION),
             e("b", 2, FeedbackType.CORRECTION),
             e("same", 1, FeedbackType.CORRECTION),
-            e("suggestion", 3, FeedbackType.SUGGESTION));
+            e("suggestion", 3, FeedbackType.SUGGESTION),
+            e("teacher", 3, FeedbackType.CORRECTION, "TEACHER", null),
+            e("blank", 3, FeedbackType.CORRECTION, "AI", " "));
 
     @Test
     void acceptsGroundedItemsAndCoachingAndPreservesEvidence() {
@@ -29,10 +35,49 @@ class InsightContractTest {
     }
 
     @Test
-    void improvementCanUseOneGroundedSuggestionWithoutClaimingRepetition() {
-        assertThat(InsightContract.parse(body("IMPROVEMENT", "[\"suggestion\"]"), evidence)
-                        .insights())
-                .hasSize(1);
+    void singleWorksheetCanSupportAnObservationWithOptionalTeacherContext() {
+        var result = InsightContract.parse(body("IMPROVEMENT", "[\"a\",\"teacher\"]"), evidence);
+        assertThat(result.insights()).hasSize(1);
+        assertThat(result.coachingPoints().getFirst().content()).isEqualTo(COACHING);
+        assertThat(result.evidence()).extracting(Evidence::id).containsExactly("a", "teacher");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"suggestion", "teacher", "blank", "unknown"})
+    void bothListsRequireAiCorrectionWithOriginal(String id) {
+        String ids = "[\"" + id + "\"]";
+        assertThatThrownBy(() -> InsightContract.parse(body("IMPROVEMENT", ids), evidence))
+                .isInstanceOf(CustomException.class);
+        assertThatThrownBy(() ->
+                        InsightContract.parse(document(item("IMPROVEMENT", "[\"a\"]"), point(COACHING, ids)), evidence))
+                .isInstanceOf(CustomException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "동사를 쓰도록 지도하세요.",
+                " : 동사를 쓰도록 지도하세요.",
+                "동사: ",
+                "동사: 도록 지도하세요.",
+                "동사: 수정한 문장을 다시 써 보세요.",
+                "동사: 확인하고\n쓰도록 지도하세요."
+            })
+    void rejectsMalformedCoaching(String content) {
+        String raw = document(item("IMPROVEMENT", "[\"a\"]"), point(content, "[\"a\"]"));
+        assertThatThrownBy(() -> InsightContract.parse(raw, evidence)).isInstanceOf(CustomException.class);
+    }
+
+    @Test
+    void rejectsCoachingInAnInsightAndDuplicateTitlesWithinEachList() {
+        String item = item("IMPROVEMENT", "[\"a\"]");
+        String point = point(COACHING, "[\"a\"]");
+        for (String raw : List.of(
+                document(item.replace("설명", COACHING), point),
+                document(item + "," + item, point),
+                document(item, point + "," + point),
+                body("IMPROVEMENT", "[\"a\",\"b\"]")))
+            assertThatThrownBy(() -> InsightContract.parse(raw, evidence)).isInstanceOf(CustomException.class);
     }
 
     @ParameterizedTest
@@ -41,6 +86,8 @@ class InsightContractTest {
                 "[\"a\"]",
                 "[\"a\",\"same\"]",
                 "[\"a\",\"suggestion\"]",
+                "[\"a\",\"teacher\"]",
+                "[\"a\",\"blank\"]",
                 "[\"a\",\"unknown\"]",
                 "[\"a\",\"a\"]",
                 "[]",
@@ -81,21 +128,36 @@ class InsightContractTest {
     }
 
     private String body(String kind, String ids) {
-        return "{\"insights\":[{\"title\":\"문법\",\"description\":\"설명\",\"area\":\"GRAMMAR_SPELLING\",\"kind\":\""
-                + kind + "\",\"evidenceIds\":" + ids + "}],"
-                + "\"coachingPoints\":[{\"content\":\"연습\",\"evidenceIds\":[\"a\"]}]}";
+        return document(item(kind, ids), point(COACHING, "[\"a\"]"));
+    }
+
+    private String document(String items, String points) {
+        return "{\"insights\":[" + items + "],\"coachingPoints\":[" + points + "]}";
+    }
+
+    private String item(String kind, String ids) {
+        return "{\"title\":\"문법\",\"description\":\"설명\",\"area\":\"GRAMMAR_SPELLING\",\"kind\":\"" + kind
+                + "\",\"evidenceIds\":" + ids + "}";
+    }
+
+    private String point(String content, String ids) {
+        return "{\"content\":" + JSON.writeValueAsString(content) + ",\"evidenceIds\":" + ids + "}";
     }
 
     private Evidence e(String id, long worksheet, FeedbackType type) {
+        return e(id, worksheet, type, "AI", "He go");
+    }
+
+    private Evidence e(String id, long worksheet, FeedbackType type, String source, String original) {
         return new Evidence(
                 id,
                 worksheet,
                 1L,
-                "AI",
+                source,
                 type,
                 CorrectionArea.GRAMMAR_SPELLING,
                 LocalDateTime.of(2026, 11, 1, 0, 0),
-                "He go",
+                original,
                 "He goes",
                 null);
     }
