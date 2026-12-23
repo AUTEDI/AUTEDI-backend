@@ -3,6 +3,7 @@ package com.ceos24.autedi.domain.insight;
 import static org.assertj.core.api.Assertions.*;
 
 import com.ceos24.autedi.domain.insight.client.*;
+import com.ceos24.autedi.domain.insight.service.InsightContract;
 import com.ceos24.autedi.global.exception.*;
 import com.sun.net.httpserver.HttpServer;
 import java.net.*;
@@ -80,6 +81,7 @@ class ResponseTextInsightClientTest {
         assertThat(request.path("input").get(0).path("content").size()).isEqualTo(1);
         assertThat(request.at("/input/0/content/0/type").asText()).isEqualTo("input_text");
         assertThat(request.at("/input/0/content/0/text").asText()).isEqualTo("PRIVATE_FEEDBACK");
+        assertThat(request.path("instructions").asText()).isEqualTo(InsightContract.INSTRUCTIONS);
         assertThat(request.at("/text/format/strict").asBoolean()).isTrue();
         assertThat(request.path("max_output_tokens").asInt()).isEqualTo(600);
         assertThat(request.path("store").asBoolean()).isFalse();
