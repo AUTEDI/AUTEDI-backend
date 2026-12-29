@@ -56,6 +56,15 @@ jwt:
   refresh-token-expiration-days: ${JWT_REFRESH_EXPIRATION_DAYS:14}
 
 app:
+  auth:
+    refresh-token-cleanup:
+      # 테스트에서는 정리 메서드를 직접 호출하므로 백그라운드 스케줄 주기와 초기 지연을 길게 둔다.
+      interval-ms: 86400000
+      initial-delay-ms: 86400000
+      expired-retention-days: 7
+      revoked-retention-days: 7
+      batch-size: 500
+      max-batches-per-run: 10
   cors:
     allowed-origins: http://localhost:3000,https://autedi.co.kr
   qr:
