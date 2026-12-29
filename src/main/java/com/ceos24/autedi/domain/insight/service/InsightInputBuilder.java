@@ -87,8 +87,7 @@ public class InsightInputBuilder {
                                     clip(card.originalText(), 120),
                                     clip(card.content(), 160),
                                     Boolean.TRUE.equals(card.explanationStale()) ? null : clip(card.explanation(), 80)),
-                            card.issueKinds(),
-                            false);
+                            card.issueKinds());
                 }
                 for (var comment : review.comments().stream()
                         .sorted(Comparator.comparing(c -> c.id()))
@@ -110,8 +109,7 @@ public class InsightInputBuilder {
                                     null,
                                     clip(comment.content(), 160),
                                     null),
-                            c.issueKinds(),
-                            true);
+                            c.issueKinds());
                 }
                 results.add(bucket.result());
                 var selected = bucket.selected();
@@ -139,9 +137,7 @@ public class InsightInputBuilder {
 
     private static final class Bucket {
         private final InsightSource source;
-        private final List<Evidence> ai = new ArrayList<>(),
-                teacher = new ArrayList<>(),
-                suggestion = new ArrayList<>();
+        private final List<Evidence> ai = new ArrayList<>(), teacher = new ArrayList<>();
         private final Map<CorrectionArea, Integer> areas = new EnumMap<>(CorrectionArea.class);
         private final Map<String, Integer> kinds = new TreeMap<>();
         private int errors, suggestions, unclassified;
@@ -151,13 +147,9 @@ public class InsightInputBuilder {
             FeedbackTaxonomy.AREAS.forEach(a -> areas.put(a, 0));
         }
 
-        void add(
-                Evidence value,
-                List<com.ceos24.autedi.domain.generation.contract.v1.AiIssueKind> issueKinds,
-                boolean manual) {
+        void add(Evidence value, List<com.ceos24.autedi.domain.generation.contract.v1.AiIssueKind> issueKinds) {
             if (value.feedbackType() == FeedbackType.SUGGESTION) {
                 suggestions++;
-                offer(suggestion, value);
                 return;
             }
             errors++;
@@ -167,8 +159,8 @@ public class InsightInputBuilder {
                 if (!FeedbackTaxonomy.validKinds(issueKinds)) throw new IllegalArgumentException("오류 종류");
                 issueKinds.forEach(k -> kinds.merge(k.name().toLowerCase(Locale.ROOT), 1, Integer::sum));
             }
-            var target = manual ? teacher : ai;
-            offer(target, value);
+            if (value.hasAiCorrectionWithOriginal()) offer(ai, value);
+            else if ("TEACHER".equals(value.source())) offer(teacher, value);
         }
 
         Result result() {
@@ -183,24 +175,21 @@ public class InsightInputBuilder {
         }
 
         List<Evidence> selected() {
+            if (ai.isEmpty()) return List.of();
             List<Evidence> out = new ArrayList<>();
-            Map<CorrectionArea, List<Evidence>> byArea = new EnumMap<>(CorrectionArea.class);
-            for (var area : FeedbackTaxonomy.AREAS) {
-                var a = ai.stream().filter(e -> e.area() == area).toList();
-                var t = teacher.stream().filter(e -> e.area() == area).toList();
-                List<Evidence> values = new ArrayList<>();
+            // 영역별로 원문이 있는 AI 오류를 먼저 채우고 남는 자리에만 교사 근거를 넣는다.
+            for (var candidates : List.of(ai, teacher)) {
                 for (int i = 0; i < 2; i++) {
-                    if (i < a.size()) values.add(a.get(i));
-                    if (i < t.size()) values.add(t.get(i));
+                    for (var area : FeedbackTaxonomy.AREAS) {
+                        if (out.size() == 6) return out;
+                        candidates.stream()
+                                .filter(e -> e.area() == area)
+                                .skip(i)
+                                .findFirst()
+                                .ifPresent(out::add);
+                    }
                 }
-                suggestion.stream().filter(e -> e.area() == area).forEach(values::add);
-                byArea.put(area, values);
             }
-            for (int i = 0; i < 6 && out.size() < 6; i++)
-                for (var area : FeedbackTaxonomy.AREAS) {
-                    var values = byArea.get(area);
-                    if (out.size() < 6 && i < values.size()) out.add(values.get(i));
-                }
             return out;
         }
 
