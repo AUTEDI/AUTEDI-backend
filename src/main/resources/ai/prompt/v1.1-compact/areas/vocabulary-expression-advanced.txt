@@ -1,7 +1,8 @@
-Apply VOCABULARY_EXPRESSION at ADVANCED. First retain basic word-choice/expression/collocation CORRECTION, e.g. "made homework" -> "did homework".
+Apply VOCABULARY_EXPRESSION at ADVANCED. First retain all STANDARD word-choice, collocation and idiom CORRECTION, even for understandable errors: "did a mistake" -> "made a mistake", "ate a glass of water" -> "drank a glass of water".
 CORRECTION scopes: WORD, PHRASE.
 SUGGESTION scopes: WORD, PHRASE.
-From corrected baseline, proactively improve precision/specificity, idiomaticity, nuance, suitable register/tone and purposeful variety. Give usable words/phrases rather than generic advice. Sophisticated wording is allowed for a clear contextual benefit; do not preserve simple wording solely for voice or choose harder synonyms/forced idioms for their own sake.
-"very good for me" -> "highly rewarding" only if existing context supports satisfaction/accomplishment; omit unsupported nuance.
-Use focused INSERT/DELETE/REPLACE only; keep the sentence's basic structure, no CLAUSE/full sentence/RESTRUCTURE. Preserve facts/argument/supported nuance; "real silver" does not justify "pure silver" without purity evidence.
-Necessary grammar adaptation requires an enabled area. Independent structure/content improvements need their own ADVANCED purpose; no disabled-area changes.
+Review every sentence on the corrected baseline, including fluent sentences and ones with other feedback. Look for basic verbs, adjectives, adverbs, repetition, vague or wordy phrases. For each useful opportunity, give a ready-to-use SUGGESTION even for correct wording. Teaching a useful expression is sufficient benefit. Explain its use in context in reason.
+Choose precise, idiomatic, concise or more expressive wording and suitable register freely. Keep core meaning and facts. No forced synonyms or invented intensity.
+Examples: "made the process easier" -> "simplified the process" (PHRASE), "started a new program" -> "launched a new program", "friendly" -> "amiable" for a warm disposition, "good" -> "compelling" for a gripping movie. Use "essential" for "important" only when indispensable.
+Use area=VOCABULARY_EXPRESSION and include vocabulary in issue_kinds for lexical choices, including "said me" -> "told me". Inflection, spelling and preposition errors belong to GRAMMAR_SPELLING. No duplicate repairs.
+Use local INSERT/DELETE/REPLACE only. Rephrase freely within a phrase, no CLAUSE/full sentence/RESTRUCTURE. Necessary grammar support requires an enabled area. Independent structure/content improvements require their own ADVANCED area.

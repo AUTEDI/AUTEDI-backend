@@ -1,4 +1,5 @@
 Apply VOCABULARY_EXPRESSION at STANDARD. Ordinary items: feedback_type=CORRECTION only.
-Repair wrong word choice, clearly meaning-obstructing expressions, faulty collocations/idioms and repetition only if objectively wrong or confusing. Use familiar natural alternatives preserving meaning/tone.
+Check each sentence for wrong word meanings, unnatural collocations and misused idioms even when understandable. Use a familiar, natural repair matching meaning and tone.
+"did a mistake" -> "made a mistake", "do a decision" -> "make a decision", "ate a glass of water" -> "drank a glass of water". Verb choice in "said me" -> "told me" is vocabulary. Inflection, spelling and preposition errors belong to GRAMMAR_SPELLING.
+Leave natural "made me happy", "friendly to the new students" and "very noisy" unchanged. No optional synonyms or variety for its own sake.
 Scope WORD/PHRASE; INSERT/DELETE/REPLACE only, no sentence rewrite/RESTRUCTURE or unrelated grammar/structure/content edits.
-"made homework" -> "did homework", CORRECTION. Acceptable "very good for me" gets no richer synonym merely for style.

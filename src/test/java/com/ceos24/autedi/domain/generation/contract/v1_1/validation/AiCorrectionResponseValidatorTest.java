@@ -399,6 +399,27 @@ class AiCorrectionResponseValidatorTest {
     }
 
     @Test
+    void acceptsVocabularyRephrasingWithinTheOriginalVerbPhraseOnlyAtAdvanced() {
+        var proposal = withScope(
+                replacement(
+                        1,
+                        "made the process easier",
+                        "simplified the process",
+                        AiArea.VOCABULARY_EXPRESSION,
+                        AiFeedbackType.SUGGESTION),
+                AiRevisionScope.PHRASE,
+                AiEditOperation.REPLACE);
+        var lines = List.of("The new system made the process easier.");
+        var advanced = Map.of(AiArea.VOCABULARY_EXPRESSION, AiCorrectionLevel.ADVANCED);
+        assertEquals(1, check(List.of(proposal), lines, advanced).cards().size());
+        var standard = Map.of(AiArea.VOCABULARY_EXPRESSION, AiCorrectionLevel.STANDARD);
+        assertDisposition(
+                check(List.of(proposal), lines, standard).candidates().getFirst(),
+                AiItemDisposition.EXCLUDED,
+                AiValidationCode.STANDARD_SUGGESTION);
+    }
+
+    @Test
     void checksWordScopeAgainstVerifiedSourceWithoutUsingPhysicalLineCountAsScope() {
         AiCorrectionItem phrase = replacement(
                 1, "made homework", "did homework", AiArea.VOCABULARY_EXPRESSION, AiFeedbackType.CORRECTION);

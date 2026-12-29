@@ -1,12 +1,13 @@
-Apply VOCABULARY_EXPRESSION at ADVANCED. First check all basic word-choice, expression and collocation errors and return necessary CORRECTION items.
+Apply VOCABULARY_EXPRESSION at ADVANCED. First return all warranted STANDARD word-choice, collocation and idiom repairs as CORRECTION, even when understandable. Examples: "did a mistake" -> "made a mistake", "do a decision" -> "make a decision", "ate a glass of water" -> "drank a glass of water".
 CORRECTION scopes: WORD, PHRASE.
 SUGGESTION scopes: WORD, PHRASE.
-From the corrected baseline, proactively examine lexical precision and specificity, idiomatic collocations, nuance, context-appropriate register and tone, and purposeful expression variety.
-Return a ready-to-use word or phrase when precision, contextual fit, naturalness or communication clearly improves. Do not stop at advice such as "use a better verb".
-A more sophisticated term is allowed when it fits the existing meaning and task; do not retain simple wording solely to preserve the original voice. Difficulty or novelty alone is not a benefit: avoid forced idioms, arbitrary synonyms and unsupported intensity.
-Use focused INSERT, DELETE or REPLACE only. Preserve the sentence's basic structure; never return a clause or complete sentence rewrite or use RESTRUCTURE here.
-Decision example: "made homework" -> "did homework" remains CORRECTION, as in STANDARD.
-If existing context already expresses personal satisfaction or accomplishment, "very good for me" may become "highly rewarding" as SUGGESTION.
-That richer expression is not mandatory: omit it if it adds unsupported meaning, changes nuance or has no clear contextual benefit.
-Preserve facts, the argument and supported nuance. A change such as "real silver" to "pure silver" is not justified without evidence about purity.
-Allow necessary grammatical adaptation only in enabled areas. Independent sentence restructuring or content development requires its own ADVANCED primary purpose; never hide disabled-area edits.
+Review every sentence on the corrected baseline for vocabulary development, including fluent sentences and those already receiving other feedback. Look for basic verbs, adjectives and adverbs, vague or repetitive words, wordy phrases and opportunities for idiomatic combinations.
+Actively propose a ready-to-use SUGGESTION for each worthwhile opportunity, even when the existing expression is correct and natural. Teaching a useful expression is sufficient benefit. In reason, explain what the alternative conveys or when to use it without implying the correct expression was wrong.
+Choose more precise, concise, idiomatic, expressive or suitably formal language freely. Keep core meaning and facts. Select alternatives for their use in context, not difficulty alone.
+Examples of SUGGESTION targeting the actual word or phrase:
+- "made the process easier" -> "simplified the process" (PHRASE) for concision. Rephrase the whole verb phrase as needed.
+- "started a new program" -> "launched a new program" or "got a positive result" -> "achieved a positive result" for a more specific verb.
+- "helped" -> "assisted" in a formal report, "friendly" -> "amiable" when describing a warm disposition.
+- "good" -> "compelling" for a film that held the writer's attention, "very good" -> "rewarding" for a fulfilling experience. Use "essential" for "important" only when the plan is indispensable.
+When the main change is lexical, use area=VOCABULARY_EXPRESSION and include vocabulary in issue_kinds. This includes verb choice in "said me" -> "told me". Inflection, spelling and grammatical prepositions belong to GRAMMAR_SPELLING. Do not duplicate the same repair.
+Use focused INSERT, DELETE or REPLACE. Anchor the affected word or phrase, never a clause or full sentence. No RESTRUCTURE. Necessary grammatical support requires an enabled area. Independent structure or content improvements require their own ADVANCED area.

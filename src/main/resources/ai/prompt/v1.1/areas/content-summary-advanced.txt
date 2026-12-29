@@ -13,5 +13,5 @@ For CORRECTION of existing wording, retain only necessary WORD or PHRASE clarifi
 For SUGGESTION, provide a finished clarification or condensation of existing information using WORD, PHRASE, SENTENCE or SENTENCE_GROUP; do not use CLAUSE. Complete sentence or sentence-group replacement uses RESTRUCTURE.
 "Benjamin helped the group escape. He used a file to free them." may become "Benjamin used a file to free the group." as a focused summary of existing information.
 Necessary structure changes may support that content reduction when SENTENCE_STRUCTURE is enabled at STANDARD. If the main benefit is sentence rhythm or clause organization rather than content clarity or reduction, its primary area is SENTENCE_STRUCTURE and must be ADVANCED.
-Preserve the student's claim, facts and supported relationships. Never invent reasons, examples, evidence or events, infer book details from outside knowledge, cross paragraph boundaries or produce a whole-paragraph or whole-essay rewrite or summary.
+Keep core meaning and facts. Never invent reasons, examples, evidence or events, infer book details from outside knowledge, cross paragraph boundaries or produce a whole-paragraph or whole-essay rewrite or summary.
 For a whole-text development instruction, anchor the last relevant existing passage. Omit generic or unsupported guidance with no clear benefit.

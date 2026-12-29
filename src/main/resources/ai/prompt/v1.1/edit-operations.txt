@@ -24,7 +24,7 @@ SENTENCE_STRUCTURE permits both scopes: CORRECTION only when a smaller repair ca
 GRAMMAR_SPELLING permits SENTENCE only for ADVANCED SUGGESTION. CONTENT_SUMMARY permits SENTENCE or SENTENCE_GROUP only for ADVANCED SUGGESTION. VOCABULARY_EXPRESSION never permits RESTRUCTURE.
 Select the complete connected sentence or local sentence group. replacement is the finished revised sentence or sentences.
 Use operation=RESTRUCTURE, text equal to the exact replacement string and position=null inside edit; the result must differ from the source.
-Preserve facts, core meaning, intent and supported relationships. For CORRECTION, preserve the student's voice and make only necessary repairs. ADVANCED SUGGESTION may change wording and syntax within its primary purpose.
+Keep core meaning and facts. Limit CORRECTION to necessary repairs. ADVANCED SUGGESTION may freely rephrase within its primary purpose.
 Do not rewrite a whole paragraph or essay or add new reasons, evidence or events. A focused CONTENT_SUMMARY suggestion may condense existing information across connected sentences.
 For SUGGESTION, include permitted baseline repairs in the final replacement but keep every anchor on the confirmed original; do not treat another card as its input.
 

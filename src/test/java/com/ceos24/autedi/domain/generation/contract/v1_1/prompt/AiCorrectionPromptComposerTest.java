@@ -126,8 +126,8 @@ class AiCorrectionPromptComposerTest {
         AiCorrectionPrompt compact = composer.compose(context, AiCorrectionPromptVariant.COMPACT);
         assertEquals(composer.compose(context, AiCorrectionPromptVariant.DEFAULT), normal);
         assertEquals(AiCorrectionPromptVariant.DEFAULT, normal.variant());
-        assertEquals("AUTEDI-CORRECTION-PROMPT-v1.2.1", normal.promptVersion());
-        assertEquals("AUTEDI-CORRECTION-PROMPT-v1.2.1-COMPACT", compact.promptVersion());
+        assertEquals("AUTEDI-CORRECTION-PROMPT-v1.2.2", normal.promptVersion());
+        assertEquals("AUTEDI-CORRECTION-PROMPT-v1.2.2-COMPACT", compact.promptVersion());
         assertEquals("gpt-6.1-terra", normal.model());
         assertEquals(normal.model(), compact.model());
         assertEquals("AUTEDI-AI-CONTRACT-v1.1", normal.contractId());
@@ -190,6 +190,35 @@ class AiCorrectionPromptComposerTest {
                             declared.contains(scope),
                             checked.cards().size() == 1,
                             variant + ": " + area + "/" + type + "/" + scope);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(AiCorrectionPromptVariant.class)
+    void vocabularyDevelopmentIsIndependentOfGrammarLevel(AiCorrectionPromptVariant variant) {
+        for (AiCorrectionLevel grammar : AiCorrectionLevel.values()) {
+            for (AiCorrectionLevel vocabulary : AiCorrectionLevel.values()) {
+                var settings = Map.of(AiArea.GRAMMAR_SPELLING, grammar, AiArea.VOCABULARY_EXPRESSION, vocabulary);
+                var context = AiValidationContext.fromText(1, "The system made the process easier.", settings);
+                var prompt = composer.compose(context, variant);
+                String section = areaSection(prompt, AiArea.VOCABULARY_EXPRESSION);
+                assertTrue(section.contains("\"did a mistake\" -> \"made a mistake\""));
+                assertTrue(section.contains("\"ate a glass of water\" -> \"drank a glass of water\""));
+                assertTrue(section.contains("GRAMMAR_SPELLING"));
+                if (vocabulary == AiCorrectionLevel.ADVANCED) {
+                    assertTrue(section.contains("Review every sentence"));
+                    assertTrue(section.contains("Teaching a useful expression is sufficient benefit"));
+                    assertTrue(section.contains("\"made the process easier\" -> \"simplified the process\""));
+                    assertTrue(section.contains("\"friendly\" -> \"amiable\""));
+                    assertTrue(section.contains("core meaning and facts"));
+                    assertFalse(section.contains("sentence's basic structure"));
+                } else {
+                    assertTrue(section.contains("feedback_type=CORRECTION only"));
+                    assertTrue(section.contains("very noisy"));
+                    assertFalse(section.contains("SUGGESTION"));
+                    assertFalse(section.contains("amiable"));
                 }
             }
         }
